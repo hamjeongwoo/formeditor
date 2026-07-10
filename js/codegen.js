@@ -63,6 +63,42 @@
     return el.props.disabled ? ' disabled' : '';
   }
 
+  /* ── 검증 규칙 속성 문자열 ──
+   * 빈값/해석 불가 값은 아무것도 출력하지 않는다.
+   * 텍스트 계열: minlength/maxlength(양의 정수만, 역전 시 스왑) + pattern,
+   * 숫자: min/max(역전 시 스왑) + step(양수만).
+   * 해당 props 가 없는 타입(date·color 등)은 자연히 빈 문자열이 된다. */
+  function validationAttrs(el) {
+    var p = el.props;
+    var out = '';
+
+    /* 글자수 제한 */
+    var minL = parseInt(p.minLength, 10); if (isNaN(minL) || minL <= 0) minL = null;
+    var maxL = parseInt(p.maxLength, 10); if (isNaN(maxL) || maxL <= 0) maxL = null;
+    if (minL != null && maxL != null && minL > maxL) { var tL = minL; minL = maxL; maxL = tL; }
+    if (minL != null) out += ' minlength="' + minL + '"';
+    if (maxL != null) out += ' maxlength="' + maxL + '"';
+
+    /* 패턴 + 커스텀 오류 메시지 (속성값도 반드시 이스케이프) */
+    var pat = p.pattern != null ? String(p.pattern).trim() : '';
+    if (pat) {
+      out += ' pattern="' + escapeHtml(pat) + '"';
+      var patMsg = p.patternMessage != null ? String(p.patternMessage).trim() : '';
+      if (patMsg) out += ' data-pattern-message="' + escapeHtml(patMsg) + '"';
+    }
+
+    /* 숫자 범위·간격 */
+    var mn = parseFloat(p.min); if (isNaN(mn)) mn = null;
+    var mx = parseFloat(p.max); if (isNaN(mx)) mx = null;
+    if (mn != null && mx != null && mn > mx) { var tN = mn; mn = mx; mx = tN; }
+    if (mn != null) out += ' min="' + mn + '"';
+    if (mx != null) out += ' max="' + mx + '"';
+    var st = parseFloat(p.step);
+    if (!isNaN(st) && st > 0) out += ' step="' + st + '"';
+
+    return out;
+  }
+
   /* ── 요소 하나 → HTML ─────────────────────────── */
   function renderElement(el, indent) {
     var p = el.props;
@@ -83,7 +119,8 @@
         lines.push(pad + '  <input type="' + el.type + '" id="' + fieldId(el) +
                    '" name="' + escapeHtml(fieldName(el)) + '"' +
                    (p.placeholder ? ' placeholder="' + escapeHtml(p.placeholder) + '"' : '') +
-                   (isFile ? '' : valueAttr(el) + disabledAttr(el)) + req + describedBy(el) + '>');
+                   (isFile ? '' : valueAttr(el) + disabledAttr(el) + validationAttrs(el)) +
+                   req + describedBy(el) + '>');
         if (help) lines.push(help);
         lines.push(pad + '</div>');
         break;
@@ -135,7 +172,7 @@
         lines.push(pad + '  <textarea id="' + fieldId(el) + '" name="' + escapeHtml(fieldName(el)) +
                    '" rows="' + (parseInt(p.rows, 10) || 4) + '"' +
                    (p.placeholder ? ' placeholder="' + escapeHtml(p.placeholder) + '"' : '') +
-                   disabledAttr(el) + req + describedBy(el) + '>' +
+                   disabledAttr(el) + validationAttrs(el) + req + describedBy(el) + '>' +
                    (p.defaultValue ? escapeHtml(p.defaultValue) : '') + '</textarea>');
         if (help) lines.push(help);
         lines.push(pad + '</div>');
@@ -917,6 +954,33 @@
       '  if (err) err.remove();',
       '}',
       '',
+      '// 브라우저 validity 상태 → 한국어 오류 메시지',
+      '// (pattern 불일치는 data-pattern-message 커스텀 문구 우선)',
+      'function fieldErrorMessage(field) {',
+      '  var v = field.validity;',
+      '  if (v.customError) return field.validationMessage;',
+      '  if (v.valueMissing) return "필수 입력 항목입니다.";',
+      '  if (v.tooShort) {',
+      '    return "최소 " + field.getAttribute("minlength") + "자 이상 입력하세요. (현재 " + field.value.length + "자)";',
+      '  }',
+      '  if (v.tooLong) {',
+      '    return "최대 " + field.getAttribute("maxlength") + "자까지 입력할 수 있습니다.";',
+      '  }',
+      '  if (v.patternMismatch) {',
+      '    return field.getAttribute("data-pattern-message") || "입력 형식이 올바르지 않습니다.";',
+      '  }',
+      '  if (v.rangeUnderflow) return field.getAttribute("min") + " 이상의 값을 입력하세요.";',
+      '  if (v.rangeOverflow) return field.getAttribute("max") + " 이하의 값을 입력하세요.";',
+      '  if (v.stepMismatch) return "허용된 간격(step)에 맞는 값을 입력하세요.";',
+      '  if (v.typeMismatch) {',
+      '    if (field.type === "email") return "올바른 이메일 주소를 입력하세요.";',
+      '    if (field.type === "url") return "올바른 주소를 입력하세요. (예: https://example.com)";',
+      '    return "입력 형식이 올바르지 않습니다.";',
+      '  }',
+      '  if (v.badInput) return "올바른 형식의 값을 입력하세요.";',
+      '  return field.validationMessage;',
+      '}',
+      '',
       '// 입력을 다시 시작하면 해당 필드의 에러 즉시 해제',
       '// (그룹은 aria-invalid 가 첫 input 에만 붙으므로 필드 단위로 탐색)',
       'form.addEventListener("input", function (e) {',
@@ -949,7 +1013,7 @@
       '      field.setAttribute("aria-invalid", "true");',
       '      var msg = document.createElement("p");',
       '      msg.className = "form-error";',
-      '      msg.textContent = field.validationMessage;',
+      '      msg.textContent = fieldErrorMessage(field);',
       '      (field.closest(".form-field") || form).appendChild(msg);',
       '      if (!firstInvalid) firstInvalid = field;',
       '    });',
