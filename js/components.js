@@ -183,6 +183,26 @@
       ]
     },
 
+    rating: {
+      name: '별점', icon: '★', group: '선택',
+      defaults: function () {
+        return { label: '만족도', name: '', max: 5, defaultValue: '', required: false, helpText: '' };
+      },
+      schema: [
+        { key: 'label', label: '그룹 제목 (legend)', kind: 'text' },
+        F.name,
+        { key: 'max', label: '최대 점수', kind: 'select',
+          options: [
+            { value: 3,  label: '3점 만점' },
+            { value: 5,  label: '5점 만점 (기본)' },
+            { value: 7,  label: '7점 만점' },
+            { value: 10, label: '10점 만점' }
+          ] },
+        { key: 'defaultValue', label: '기본 선택 점수 (빈값=없음)', kind: 'text' },
+        F.required, F.helpText
+      ]
+    },
+
     /* ── 콘텐츠 ─────────────────────────────────── */
     accordion: {
       name: '아코디언', icon: '▤', group: '콘텐츠',
@@ -329,7 +349,7 @@
   var paletteOrder = [
     'text', 'email', 'number', 'password', 'date', 'time', 'tel', 'url',
     'range', 'color', 'file',
-    'textarea', 'select', 'checkbox-group', 'radio-group', 'switch',
+    'textarea', 'select', 'checkbox-group', 'radio-group', 'switch', 'rating',
     'accordion', 'tabs', 'image', 'spacer', 'html',
     'button', 'heading', 'paragraph', 'divider'
   ];
