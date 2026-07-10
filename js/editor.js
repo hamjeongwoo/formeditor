@@ -1343,6 +1343,105 @@
     });
   }
 
+  /* ── JSON 저장 / 불러오기 ──────────────────────── */
+  /* 가져온 JSON 을 검증하며 새 상태로 정규화 — 형식이 어긋나면 null 반환.
+   * id 는 전부 새로 발급해 uid 카운터 충돌·파일 내 중복 id 를 원천 차단하고,
+   * 요소 props 는 makeElement 와 동일한 기본값 위에 병합해
+   * 이후 버전에서 스키마가 늘어나도 방어한다 (restoreFromStorage 와 같은 원칙). */
+  function normalizeImportedState(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.rows)) return null;
+    var rows = [];
+    for (var ri = 0; ri < data.rows.length; ri++) {
+      var row = data.rows[ri];
+      if (!row || !Array.isArray(row.cols) || !row.cols.length) return null;
+      var cols = [];
+      for (var ci = 0; ci < row.cols.length; ci++) {
+        var col = row.cols[ci];
+        if (!col || !Array.isArray(col.elements)) return null;
+        /* 열 너비는 '1' 또는 'a/b' 분수만 허용 — 그 외는 1열 폭으로 보정 */
+        var width = /^\d+(\/\d+)?$/.test(String(col.width)) ? String(col.width) : '1';
+        var elements = [];
+        for (var ei = 0; ei < col.elements.length; ei++) {
+          var el = col.elements[ei];
+          if (!el || typeof el.type !== 'string' || !registry[el.type]) return null;
+          var fresh = makeElement(el.type);
+          if (el.props && typeof el.props === 'object' && !Array.isArray(el.props)) {
+            fresh.props = Object.assign(fresh.props, clone(el.props));
+          }
+          elements.push(fresh);
+        }
+        cols.push({ id: uid(), width: width, elements: elements });
+      }
+      rows.push({ id: uid(), cols: cols });
+    }
+    return {
+      rows: rows,
+      selectedId: null,
+      style: Object.assign(defaultStyle(),
+        (data.style && typeof data.style === 'object' && !Array.isArray(data.style)) ? data.style : {}),
+      formSettings: Object.assign(defaultFormSettings(),
+        (data.formSettings && typeof data.formSettings === 'object' && !Array.isArray(data.formSettings)) ? data.formSettings : {})
+    };
+  }
+
+  function initJsonIO() {
+    /* 저장: 현재 폼 정의(selectedId 제외)를 .json 파일로 다운로드 */
+    document.getElementById('btn-json-export').addEventListener('click', function () {
+      var data = {
+        rows: state.rows,
+        style: state.style,
+        formSettings: state.formSettings
+      };
+      var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'form.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast('폼 정의를 JSON 파일로 저장했습니다');
+    });
+
+    /* 불러오기: 파일 선택 → 파싱 → 검증/기본값 병합 → 상태 교체 (실행취소 가능) */
+    var fileInput = document.getElementById('json-file-input');
+
+    document.getElementById('btn-json-import').addEventListener('click', function () {
+      fileInput.value = ''; /* 같은 파일을 다시 골라도 change 가 발생하도록 초기화 */
+      fileInput.click();
+    });
+
+    fileInput.addEventListener('change', function () {
+      var file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var parsed = null;
+        try {
+          parsed = JSON.parse(reader.result);
+        } catch (err) {
+          toast('불러오기 실패 — 올바른 JSON 파일이 아닙니다');
+          return;
+        }
+        var next = normalizeImportedState(parsed);
+        if (!next) {
+          toast('불러오기 실패 — 폼 정의 형식이 아닙니다');
+          return;
+        }
+        pushHistory();
+        state = next;
+        render();
+        renderProps();
+        toast('JSON 폼 정의를 불러왔습니다 — 실행취소: Ctrl+Z');
+      };
+      reader.onerror = function () {
+        toast('불러오기 실패 — 파일을 읽을 수 없습니다');
+      };
+      reader.readAsText(file);
+    });
+  }
+
   /* ── 미리보기 ─────────────────────────────────── */
   var previewing = false;
 
@@ -1433,6 +1532,7 @@
     initRowModal();
     initModals();
     initCodeModal();
+    initJsonIO();
     initPreview();
     initToolbar();
     initKeyboard();
