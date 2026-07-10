@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>폼 에디터 — 드래그앤드랍 폼 빌더</title>
+<link rel="stylesheet" href="css/editor.css">
+</head>
+<body>
+<div id="app" class="app">
+
+  <!-- ── 툴바 ────────────────────────────────────────── -->
+  <header class="toolbar">
+    <div class="toolbar-brand">
+      <span class="brand-mark">▤</span>
+      <span class="brand-name">폼 에디터</span>
+    </div>
+    <div class="toolbar-actions">
+      <button id="btn-undo" class="tb-btn" title="실행취소 (Ctrl+Z)" disabled>
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M6 3 2 7l4 4V8.5h4a3 3 0 0 1 0 6H7v2h3a5 5 0 0 0 0-10H6V3z" fill="currentColor"/></svg>
+        실행취소
+      </button>
+      <button id="btn-redo" class="tb-btn" title="다시실행 (Ctrl+Y)" disabled>
+        <svg viewBox="0 0 16 16" width="15" height="15" style="transform:scaleX(-1)"><path d="M6 3 2 7l4 4V8.5h4a3 3 0 0 1 0 6H7v2h3a5 5 0 0 0 0-10H6V3z" fill="currentColor"/></svg>
+        다시실행
+      </button>
+      <span class="tb-sep"></span>
+      <button id="btn-preview" class="tb-btn" title="미리보기 토글">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 3C4.5 3 1.7 5.1.5 8c1.2 2.9 4 5 7.5 5s6.3-2.1 7.5-5C14.3 5.1 11.5 3 8 3zm0 8.3A3.3 3.3 0 1 1 8 4.7a3.3 3.3 0 0 1 0 6.6zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" fill="currentColor"/></svg>
+        미리보기
+      </button>
+      <button id="btn-code" class="tb-btn tb-btn-primary" title="생성된 소스코드 보기">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="m5.7 12.3-4-4a.5.5 0 0 1 0-.6l4-4 1.1 1L3.3 8l3.5 3.3-1.1 1zm4.6 0-1.1-1L12.7 8 9.2 4.7l1.1-1 4 4a.5.5 0 0 1 0 .6l-4 4z" fill="currentColor"/></svg>
+        코드 보기
+      </button>
+      <span class="tb-sep"></span>
+      <button id="btn-reset" class="tb-btn tb-btn-danger" title="폼 전체 초기화">초기화</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+
+    <!-- ── 좌측 팔레트 ─────────────────────────────── -->
+    <aside class="palette" id="palette">
+      <h2 class="panel-title">컴포넌트</h2>
+      <p class="panel-hint">캔버스의 열(column)로 드래그하세요</p>
+      <input type="search" id="palette-search" class="palette-search" placeholder="컴포넌트 검색…">
+      <div class="palette-list" id="palette-list"><!-- js/editor.js 가 채움 --></div>
+    </aside>
+
+    <!-- ── 중앙 캔버스 ─────────────────────────────── -->
+    <main class="canvas-wrap" id="canvas-wrap">
+      <div class="canvas" id="canvas"><!-- js/editor.js 가 채움 --></div>
+      <button id="btn-add-row" class="add-row-btn">＋ 행 추가</button>
+      <div class="preview-pane" id="preview-pane" hidden>
+        <!-- sandbox: allow-same-origin 제외 → 삽입된 HTML/스크립트가 에디터 문서에 접근 불가 -->
+        <iframe id="preview-frame" title="폼 미리보기" sandbox="allow-scripts allow-forms allow-modals"></iframe>
+      </div>
+    </main>
+
+    <!-- ── 우측 속성 패널 ──────────────────────────── -->
+    <aside class="props" id="props">
+      <h2 class="panel-title">속성</h2>
+      <div id="props-body" class="props-body">
+        <p class="props-empty">캔버스에서 요소를 선택하면<br>속성을 편집할 수 있습니다</p>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- ── 행 레이아웃 선택 모달 ───────────────────────── -->
+  <div class="modal-backdrop" id="row-modal" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3>열 레이아웃 선택</h3>
+        <button class="modal-close" data-close="row-modal">✕</button>
+      </div>
+      <div class="layout-grid" id="layout-grid"><!-- js/editor.js 가 채움 --></div>
+      <div class="custom-layout">
+        <label class="prop-label" for="custom-layout-input">커스텀 비율 — 콜론(:)으로 구분, 최대 6열</label>
+        <div class="custom-layout-row">
+          <input type="text" id="custom-layout-input" placeholder="예: 1:2:1" autocomplete="off">
+          <button id="custom-layout-apply" class="tb-btn tb-btn-primary" disabled>적용</button>
+        </div>
+        <span class="layout-mini" id="custom-layout-preview" hidden></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 코드 내보내기 모달 ─────────────────────────── -->
+  <div class="modal-backdrop" id="code-modal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3>생성된 소스코드</h3>
+        <div class="modal-head-actions">
+          <button id="btn-download" class="tb-btn tb-btn-primary">⬇ HTML 파일 다운로드</button>
+          <button class="modal-close" data-close="code-modal">✕</button>
+        </div>
+      </div>
+      <div class="code-tabs" id="code-tabs">
+        <button class="code-tab active" data-tab="html">HTML</button>
+        <button class="code-tab" data-tab="css">CSS</button>
+        <button class="code-tab" data-tab="js">JavaScript</button>
+        <button id="btn-copy" class="copy-btn">복사</button>
+      </div>
+      <pre class="code-view"><code id="code-view"></code></pre>
+    </div>
+  </div>
+
+</div>
+
+<script src="js/components.js"></script>
+<script src="js/codegen.js"></script>
+<script src="js/editor.js"></script>
+</body>
+</html>

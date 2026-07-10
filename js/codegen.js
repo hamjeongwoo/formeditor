@@ -1,0 +1,1090 @@
+/* ============================================================
+ * codegen.js — 소스코드 생성기
+ * 에디터 상태(state)를 받아 HTML / CSS / JS 문자열과
+ * 단일 파일(standalone) HTML 문서를 생성한다.
+ * CSS 는 state.style(크기·테마 템플릿)에 따라 달라지고,
+ * JS 는 폼에 포함된 컴포넌트(탭 등)에 따라 조건부로 생성된다.
+ * ============================================================ */
+(function () {
+  'use strict';
+
+  window.FormEditor = window.FormEditor || {};
+  var FE = window.FormEditor;
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* 이스케이프 + 줄바꿈 → <br> (아코디언/탭 내용용) */
+  function nl2br(s) {
+    return escapeHtml(s).replace(/\n/g, '<br>');
+  }
+
+  /* name 속성이 비어 있으면 요소 id 기반으로 생성 */
+  function fieldName(el) {
+    return el.props.name && el.props.name.trim() ? el.props.name.trim() : 'field_' + el.id;
+  }
+
+  function fieldId(el) {
+    return 'f-' + el.id;
+  }
+
+  /* ── 공통 속성(정렬·여백·클래스) → 루트 태그 속성 문자열 ──
+   * 기본값('')인 속성은 아무것도 출력하지 않는다.
+   * extraStyle: 컴포넌트 고유 인라인 스타일(예: spacer 높이)을 앞에 병합 */
+  function rootAttrs(el, baseClass, extraStyle) {
+    var p = el.props;
+    var cls = baseClass;
+    if (p.customClass && String(p.customClass).trim()) {
+      cls += ' ' + escapeHtml(String(p.customClass).trim());
+    }
+    var style = extraStyle || '';
+    if (p.align) style += 'text-align:' + p.align + ';';
+    if (p.marginBottom !== '' && p.marginBottom != null) {
+      style += 'margin-bottom:' + parseInt(p.marginBottom, 10) + 'px;';
+    }
+    return ' class="' + cls + '"' + (style ? ' style="' + style + '"' : '');
+  }
+
+  /* helpText 가 있으면 컨트롤에 연결할 aria-describedby 속성 */
+  function describedBy(el) {
+    return el.props.helpText ? ' aria-describedby="' + fieldId(el) + '-help"' : '';
+  }
+
+  /* 입력 계열 공통: 기본값(value)·비활성화(disabled) 속성 */
+  function valueAttr(el) {
+    var v = el.props.defaultValue;
+    return (v != null && v !== '') ? ' value="' + escapeHtml(v) + '"' : '';
+  }
+
+  function disabledAttr(el) {
+    return el.props.disabled ? ' disabled' : '';
+  }
+
+  /* ── 요소 하나 → HTML ─────────────────────────── */
+  function renderElement(el, indent) {
+    var p = el.props;
+    var pad = indent;
+    var lines = [];
+    var req = p.required ? ' required' : '';
+    var help = p.helpText
+      ? pad + '  <p class="form-help" id="' + fieldId(el) + '-help">' + escapeHtml(p.helpText) + '</p>'
+      : '';
+
+    switch (el.type) {
+      case 'text': case 'email': case 'number': case 'password':
+      case 'date': case 'time': case 'tel': case 'url': case 'color': case 'file': {
+        var isFile = el.type === 'file';
+        lines.push(pad + '<div' + rootAttrs(el, 'form-field') + '>');
+        lines.push(pad + '  <label for="' + fieldId(el) + '">' + escapeHtml(p.label) +
+                   (p.required ? ' <span class="req">*</span>' : '') + '</label>');
+        lines.push(pad + '  <input type="' + el.type + '" id="' + fieldId(el) +
+                   '" name="' + escapeHtml(fieldName(el)) + '"' +
+                   (p.placeholder ? ' placeholder="' + escapeHtml(p.placeholder) + '"' : '') +
+                   (isFile ? '' : valueAttr(el) + disabledAttr(el)) + req + describedBy(el) + '>');
+        if (help) lines.push(help);
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'range': {
+        /* min/max/step 검증: NaN→기본값, min>max 스왑, step≤0→1 */
+        var mn = parseFloat(p.min); if (isNaN(mn)) mn = 0;
+        var mx = parseFloat(p.max); if (isNaN(mx)) mx = 100;
+        if (mn > mx) { var tmp = mn; mn = mx; mx = tmp; }
+        var st = parseFloat(p.step); if (isNaN(st) || st <= 0) st = 1;
+        lines.push(pad + '<div' + rootAttrs(el, 'form-field') + '>');
+        lines.push(pad + '  <label for="' + fieldId(el) + '">' + escapeHtml(p.label) + '</label>');
+        lines.push(pad + '  <div class="form-range">');
+        lines.push(pad + '    <input type="range" id="' + fieldId(el) +
+                   '" name="' + escapeHtml(fieldName(el)) +
+                   '" min="' + mn + '" max="' + mx +
+                   '" step="' + st + '"' + valueAttr(el) + disabledAttr(el) + describedBy(el) + '>');
+        /* 초기 표시값: 기본값(범위로 클램프) 또는 브라우저 기본(중간값) */
+        var initVal = parseFloat(p.defaultValue);
+        if (isNaN(initVal)) initVal = Math.round((mn + mx) / 2);
+        initVal = Math.min(mx, Math.max(mn, initVal));
+        lines.push(pad + '    <output for="' + fieldId(el) + '">' + initVal + '</output>');
+        lines.push(pad + '  </div>');
+        if (help) lines.push(help);
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'switch': {
+        /* form-switch-field: 라벨 나란히 배치(grid)에서 제외하기 위한 마커 */
+        lines.push(pad + '<div' + rootAttrs(el, 'form-field form-switch-field') + '>');
+        lines.push(pad + '  <label class="form-switch" for="' + fieldId(el) + '">');
+        lines.push(pad + '    <input type="checkbox" id="' + fieldId(el) +
+                   '" name="' + escapeHtml(fieldName(el)) + '" value="on"' +
+                   (p.defaultOn ? ' checked' : '') + describedBy(el) + '>');
+        lines.push(pad + '    <span class="switch-track" aria-hidden="true"></span>');
+        lines.push(pad + '    <span class="switch-label">' + escapeHtml(p.label) + '</span>');
+        lines.push(pad + '  </label>');
+        if (help) lines.push(help);
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'textarea': {
+        lines.push(pad + '<div' + rootAttrs(el, 'form-field') + '>');
+        lines.push(pad + '  <label for="' + fieldId(el) + '">' + escapeHtml(p.label) +
+                   (p.required ? ' <span class="req">*</span>' : '') + '</label>');
+        lines.push(pad + '  <textarea id="' + fieldId(el) + '" name="' + escapeHtml(fieldName(el)) +
+                   '" rows="' + (parseInt(p.rows, 10) || 4) + '"' +
+                   (p.placeholder ? ' placeholder="' + escapeHtml(p.placeholder) + '"' : '') +
+                   disabledAttr(el) + req + describedBy(el) + '>' +
+                   (p.defaultValue ? escapeHtml(p.defaultValue) : '') + '</textarea>');
+        if (help) lines.push(help);
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'select': {
+        var hasDefault = p.defaultValue != null && p.defaultValue !== '' &&
+                         (p.options || []).indexOf(p.defaultValue) > -1;
+        lines.push(pad + '<div' + rootAttrs(el, 'form-field') + '>');
+        lines.push(pad + '  <label for="' + fieldId(el) + '">' + escapeHtml(p.label) +
+                   (p.required ? ' <span class="req">*</span>' : '') + '</label>');
+        lines.push(pad + '  <select id="' + fieldId(el) + '" name="' + escapeHtml(fieldName(el)) + '"' +
+                   disabledAttr(el) + req + describedBy(el) + '>');
+        if (p.placeholder) {
+          lines.push(pad + '    <option value="" disabled' + (hasDefault ? '' : ' selected') + '>' +
+                     escapeHtml(p.placeholder) + '</option>');
+        }
+        (p.options || []).forEach(function (opt) {
+          var sel = (hasDefault && opt === p.defaultValue) ? ' selected' : '';
+          lines.push(pad + '    <option value="' + escapeHtml(opt) + '"' + sel + '>' + escapeHtml(opt) + '</option>');
+        });
+        lines.push(pad + '  </select>');
+        if (help) lines.push(help);
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'checkbox-group': case 'radio-group': {
+        var inputType = el.type === 'checkbox-group' ? 'checkbox' : 'radio';
+        var groupReq = (el.type === 'radio-group' && p.required) ? ' required' : '';
+        /* 체크박스 그룹 필수: 생성 JS 의 setCustomValidity 검증 대상 마커 */
+        var reqMark = (el.type === 'checkbox-group' && p.required) ? ' data-required' : '';
+        lines.push(pad + '<fieldset' + rootAttrs(el, 'form-field form-group') + reqMark + describedBy(el) + '>');
+        lines.push(pad + '  <legend>' + escapeHtml(p.label) +
+                   (p.required ? ' <span class="req">*</span>' : '') + '</legend>');
+        (p.options || []).forEach(function (opt, i) {
+          var oid = fieldId(el) + '-' + i;
+          lines.push(pad + '  <label class="form-check" for="' + oid + '">');
+          lines.push(pad + '    <input type="' + inputType + '" id="' + oid +
+                     '" name="' + escapeHtml(fieldName(el)) + '" value="' + escapeHtml(opt) + '"' +
+                     (i === 0 ? groupReq : '') + '>');
+          lines.push(pad + '    <span>' + escapeHtml(opt) + '</span>');
+          lines.push(pad + '  </label>');
+        });
+        if (help) lines.push(help);
+        lines.push(pad + '</fieldset>');
+        break;
+      }
+
+      case 'accordion': {
+        var accCls = 'form-accordion' +
+          (p.variant && p.variant !== 'box' ? ' acc-' + p.variant : '');
+        lines.push(pad + '<div' + rootAttrs(el, accCls) + '>');
+        (p.items || []).forEach(function (item, i) {
+          var open = (i === 0 && p.firstOpen) ? ' open' : '';
+          var nameAttr = p.exclusive ? ' name="acc-' + el.id + '"' : '';
+          lines.push(pad + '  <details class="acc-item"' + nameAttr + open + '>');
+          lines.push(pad + '    <summary>' + escapeHtml(item.title) + '</summary>');
+          lines.push(pad + '    <div class="acc-body">' + nl2br(item.content) + '</div>');
+          lines.push(pad + '  </details>');
+        });
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'tabs': {
+        /* WAI-ARIA 탭 패턴: tab↔panel id 연결 + roving tabindex (키 내비는 생성 JS) */
+        var tabId = function (i) { return fieldId(el) + '-tab-' + i; };
+        var panelId = function (i) { return fieldId(el) + '-panel-' + i; };
+        var tabsCls = 'form-tabs' +
+          (p.variant && p.variant !== 'underline' ? ' tabs-' + p.variant : '');
+        lines.push(pad + '<div' + rootAttrs(el, tabsCls) + '>');
+        lines.push(pad + '  <div class="tab-list" role="tablist">');
+        (p.items || []).forEach(function (item, i) {
+          lines.push(pad + '    <button type="button" class="tab-btn' + (i === 0 ? ' active' : '') +
+                     '" role="tab" id="' + tabId(i) + '" aria-controls="' + panelId(i) +
+                     '" aria-selected="' + (i === 0 ? 'true' : 'false') +
+                     '" tabindex="' + (i === 0 ? '0' : '-1') + '">' +
+                     escapeHtml(item.title) + '</button>');
+        });
+        lines.push(pad + '  </div>');
+        (p.items || []).forEach(function (item, i) {
+          lines.push(pad + '  <div class="tab-panel' + (i === 0 ? ' active' : '') +
+                     '" role="tabpanel" id="' + panelId(i) + '" aria-labelledby="' + tabId(i) +
+                     '" tabindex="0">' + nl2br(item.content) + '</div>');
+        });
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'image': {
+        var imgW = parseInt(p.maxWidth, 10);
+        var imgStyle = (!isNaN(imgW) && imgW > 0)
+          ? ' style="max-width:' + imgW + 'px"'
+          : '';
+        lines.push(pad + '<figure' + rootAttrs(el, 'form-image') + '>');
+        lines.push(pad + '  <img src="' + escapeHtml(p.src) + '" alt="' + escapeHtml(p.alt) + '"' + imgStyle + '>');
+        lines.push(pad + '</figure>');
+        break;
+      }
+
+      case 'spacer': {
+        lines.push(pad + '<div' +
+                   rootAttrs(el, 'form-spacer', 'height:' + (parseInt(p.height, 10) || 24) + 'px;') +
+                   ' aria-hidden="true"></div>');
+        break;
+      }
+
+      case 'html': {
+        /* 의도적으로 이스케이프하지 않음 — 원문 HTML 삽입 컴포넌트 */
+        lines.push(pad + '<div' + rootAttrs(el, 'form-html') + '>');
+        String(p.code || '').split('\n').forEach(function (line) {
+          lines.push(pad + '  ' + line);
+        });
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'button': {
+        lines.push(pad + '<div' + rootAttrs(el, 'form-field form-actions') + '>');
+        lines.push(pad + '  <button type="' + escapeHtml(p.btnType || 'submit') + '" class="form-btn">' +
+                   escapeHtml(p.text) + '</button>');
+        lines.push(pad + '</div>');
+        break;
+      }
+
+      case 'heading': {
+        var lv = /^h[1-4]$/.test(p.level) ? p.level : 'h2';
+        lines.push(pad + '<' + lv + rootAttrs(el, 'form-heading') + '>' + escapeHtml(p.text) + '</' + lv + '>');
+        break;
+      }
+
+      case 'paragraph': {
+        lines.push(pad + '<p' + rootAttrs(el, 'form-text') + '>' + escapeHtml(p.text) + '</p>');
+        break;
+      }
+
+      case 'divider': {
+        lines.push(pad + '<hr' + rootAttrs(el, 'form-divider') + '>');
+        break;
+      }
+    }
+    return lines.join('\n');
+  }
+
+  /* 상태에 특정 타입의 요소가 존재하는지 */
+  function hasType(state, type) {
+    return state.rows.some(function (row) {
+      return row.cols.some(function (col) {
+        return col.elements.some(function (el) { return el.type === type; });
+      });
+    });
+  }
+
+  /* ── 상태 전체 → 폼 HTML ──────────────────────── */
+  function genHTML(state) {
+    var fs = (state && state.formSettings) || {};
+    var formAttrs = '';
+    if (fs.action && fs.action.trim()) formAttrs += ' action="' + escapeHtml(fs.action.trim()) + '"';
+    if (fs.method) formAttrs += ' method="' + escapeHtml(fs.method) + '"';
+
+    var out = [];
+    out.push('<form class="generated-form" id="generated-form"' + formAttrs + ' novalidate>');
+    state.rows.forEach(function (row) {
+      out.push('  <div class="form-row">');
+      row.cols.forEach(function (col) {
+        out.push('    <div class="form-col" style="--w: ' + FE.fractionToPercent(col.width) + '">');
+        col.elements.forEach(function (el) {
+          out.push(renderElement(el, '      '));
+        });
+        out.push('    </div>');
+      });
+      out.push('  </div>');
+    });
+    out.push('</form>');
+    return out.join('\n');
+  }
+
+  /* ── 스타일 템플릿 정의 ────────────────────────── */
+  var SIZES = {
+    sm: { pad: '7px 10px',  font: '13px', label: '13px', btnPad: '9px 18px',  btnFont: '13px', fieldGap: '12px', rowGap: '12px' },
+    md: { pad: '10px 12px', font: '14px', label: '14px', btnPad: '11px 24px', btnFont: '15px', fieldGap: '16px', rowGap: '16px' },
+    lg: { pad: '14px 16px', font: '16px', label: '15px', btnPad: '14px 30px', btnFont: '16px', fieldGap: '20px', rowGap: '20px' }
+  };
+
+  var THEMES = {
+    basic:     { radius: '8px',   taRadius: '8px',  btnRadius: '8px' },
+    round:     { radius: '999px', taRadius: '16px', btnRadius: '999px' },
+    underline: { radius: '0',     taRadius: '0',    btnRadius: '6px' },
+    square:    { radius: '0',     taRadius: '0',    btnRadius: '0' },
+    filled:    { radius: '10px',  taRadius: '10px', btnRadius: '10px' },
+    shadow:    { radius: '10px',  taRadius: '10px', btnRadius: '10px' },
+    dark:      { radius: '8px',   taRadius: '8px',  btnRadius: '8px' }
+  };
+
+  /* ── 생성 폼 전용 CSS (state.style 기반) ─────────── */
+  function genCSS(state) {
+    var style = (state && state.style) || {};
+    var sz = SIZES[style.size] || SIZES.md;
+    var th = THEMES[style.theme] || THEMES.basic;
+    var underline = style.theme === 'underline';
+
+    /* 폼 설정 오버라이드: 최대 너비, 필드 간격 */
+    var fs = (state && state.formSettings) || {};
+    var mwNum = parseInt(fs.maxWidth, 10);
+    var maxWidth = (!isNaN(mwNum) && mwNum > 0) ? mwNum + 'px' : '720px';
+    var gapOverride = (fs.gap != null && String(fs.gap).trim() !== '')
+      ? parseInt(fs.gap, 10) + 'px' : null;
+    var fieldGap = gapOverride || sz.fieldGap;
+    var rowGap = gapOverride || sz.rowGap;
+
+    var css = [
+      '/* 생성된 폼 스타일 (크기: ' + (style.size || 'md') + ', 테마: ' + (style.theme || 'basic') + ') */',
+      '.generated-form {',
+      '  max-width: ' + maxWidth + ';',
+      '  margin: 0 auto;',
+      '  padding: 24px;',
+      '  font-family: "Segoe UI", "Malgun Gothic", system-ui, sans-serif;',
+      '  color: #1f2937;',
+      '}',
+      '',
+      '.form-row {',
+      '  display: flex;',
+      '  flex-wrap: wrap;',
+      '  gap: ' + rowGap + ';',
+      '  margin-bottom: 4px;',
+      '}',
+      '',
+      '.form-col {',
+      '  flex: 1 1 calc(var(--w, 100%) - ' + rowGap + ');',
+      '  min-width: 0;',
+      '}',
+      '',
+      '.form-field { margin-bottom: ' + fieldGap + '; }',
+      '',
+      '/* 스위치 라벨(.form-switch)은 자체 flex 배치를 쓰므로 제외 */',
+      '.form-field > label:not(.form-switch),',
+      '.form-group > legend {',
+      '  display: block;',
+      '  margin-bottom: 6px;',
+      '  font-size: ' + sz.label + ';',
+      '  font-weight: 600;',
+      '}',
+      '',
+      '.form-field input[type="text"],',
+      '.form-field input[type="email"],',
+      '.form-field input[type="number"],',
+      '.form-field input[type="password"],',
+      '.form-field input[type="date"],',
+      '.form-field input[type="time"],',
+      '.form-field input[type="tel"],',
+      '.form-field input[type="url"],',
+      '.form-field input[type="file"],',
+      '.form-field textarea,',
+      '.form-field select {',
+      '  width: 100%;',
+      '  padding: ' + sz.pad + ';',
+      '  font-size: ' + sz.font + ';',
+      '  font-family: inherit;',
+      '  box-sizing: border-box;'
+    ];
+
+    if (underline) {
+      css = css.concat([
+        '  border: none;',
+        '  border-bottom: 2px solid #d1d5db;',
+        '  border-radius: 0;',
+        '  background: #f9fafb;',
+        '  transition: border-color .15s, background .15s;',
+        '}',
+        '',
+        '.form-field textarea { border: 1px solid #d1d5db; border-bottom-width: 2px; }',
+        '',
+        '.form-field input:focus,',
+        '.form-field textarea:focus,',
+        '.form-field select:focus {',
+        '  outline: 2px solid transparent;', /* forced-colors(고대비)에서 자동 복원 */
+        '  outline-offset: 1px;',
+        '  border-bottom-color: #4f6ef7;',
+        '  background: #f3f5ff;',
+        '}'
+      ]);
+    } else if (style.theme === 'filled') {
+      css = css.concat([
+        '  border: 1px solid transparent;',
+        '  border-radius: ' + th.radius + ';',
+        '  background: #f3f4f6;',
+        '  transition: border-color .15s, background .15s, box-shadow .15s;',
+        '}',
+        '',
+        '.form-field textarea { border-radius: ' + th.taRadius + '; }',
+        '',
+        '.form-field input:focus,',
+        '.form-field textarea:focus,',
+        '.form-field select:focus {',
+        '  outline: 2px solid transparent;', /* forced-colors(고대비)에서 자동 복원 */
+        '  outline-offset: 1px;',
+        '  background: #fff;',
+        '  border-color: #4f6ef7;',
+        '  box-shadow: 0 0 0 3px rgba(79, 110, 247, .12);',
+        '}'
+      ]);
+    } else if (style.theme === 'shadow') {
+      css = css.concat([
+        '  border: 1px solid transparent;',
+        '  border-radius: ' + th.radius + ';',
+        '  background: #fff;',
+        '  box-shadow: 0 1px 4px rgba(15, 23, 42, .14);',
+        '  transition: border-color .15s, box-shadow .15s;',
+        '}',
+        '',
+        '.form-field textarea { border-radius: ' + th.taRadius + '; }',
+        '',
+        '.form-field input:focus,',
+        '.form-field textarea:focus,',
+        '.form-field select:focus {',
+        '  outline: 2px solid transparent;', /* forced-colors(고대비)에서 자동 복원 */
+        '  outline-offset: 1px;',
+        '  border-color: #4f6ef7;',
+        '  box-shadow: 0 1px 4px rgba(15, 23, 42, .14), 0 0 0 3px rgba(79, 110, 247, .15);',
+        '}'
+      ]);
+    } else if (style.theme === 'dark') {
+      css = css.concat([
+        '  border: 1px solid #3a4160;',
+        '  border-radius: ' + th.radius + ';',
+        '  background: #272e44;',
+        '  color: #e5e9f5;',
+        '  transition: border-color .15s, box-shadow .15s;',
+        '}',
+        '',
+        '.form-field textarea { border-radius: ' + th.taRadius + '; }',
+        '',
+        '.form-field input:focus,',
+        '.form-field textarea:focus,',
+        '.form-field select:focus {',
+        '  outline: 2px solid transparent;', /* forced-colors(고대비)에서 자동 복원 */
+        '  outline-offset: 1px;',
+        '  border-color: #6f86ff;',
+        '  box-shadow: 0 0 0 3px rgba(111, 134, 255, .25);',
+        '}'
+      ]);
+    } else {
+      css = css.concat([
+        '  border: 1px solid #d1d5db;',
+        '  border-radius: ' + th.radius + ';',
+        '  background: #fff;',
+        '  transition: border-color .15s, box-shadow .15s;',
+        '}',
+        '',
+        '.form-field textarea { border-radius: ' + th.taRadius + '; }',
+        '',
+        '.form-field input:focus,',
+        '.form-field textarea:focus,',
+        '.form-field select:focus {',
+        '  outline: 2px solid transparent;', /* forced-colors(고대비)에서 자동 복원 */
+        '  outline-offset: 1px;',
+        '  border-color: #4f6ef7;',
+        '  box-shadow: 0 0 0 3px rgba(79, 110, 247, .15);',
+        '}'
+      ]);
+    }
+
+    css = css.concat([
+      '',
+      '.form-group {',
+      '  border: none;',
+      '  padding: 0;',
+      '  margin: 0 0 ' + fieldGap + ';',
+      '}',
+      '',
+      '.form-check {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  gap: 8px;',
+      '  padding: 4px 0;',
+      '  font-size: ' + sz.font + ';',
+      '  cursor: pointer;',
+      '}',
+      '',
+      '.form-check input { accent-color: #4f6ef7; }',
+      '',
+      '.form-help {',
+      '  margin: 4px 0 0;',
+      '  font-size: 12px;',
+      '  color: #6b7280;',
+      '}',
+      '',
+      '.req { color: #ef4444; }',
+      '',
+      '.form-btn {',
+      '  padding: ' + sz.btnPad + ';',
+      '  border: none;',
+      '  border-radius: ' + th.btnRadius + ';',
+      '  background: #4f6ef7;',
+      '  color: #fff;',
+      '  font-size: ' + sz.btnFont + ';',
+      '  font-weight: 600;',
+      '  font-family: inherit;',
+      '  cursor: pointer;',
+      '  transition: background .15s;',
+      '}',
+      '',
+      '.form-btn:hover { background: #3d59e0; }',
+      '',
+      '.form-btn[type="reset"] {',
+      '  background: #e5e7eb;',
+      '  color: #374151;',
+      '}',
+      '',
+      '.form-heading { margin: 8px 0 12px; }',
+      '.form-text { margin: 0 0 14px; font-size: ' + sz.font + '; color: #4b5563; line-height: 1.6; }',
+      '.form-divider { border: none; border-top: 1px solid #e5e7eb; margin: 18px 0; }',
+      '',
+      '/* 아코디언 */',
+      '.form-accordion { margin-bottom: ' + fieldGap + '; }',
+      '',
+      '.acc-item {',
+      '  border: 1px solid #d1d5db;',
+      '  border-radius: ' + th.taRadius + ';',
+      '  margin-bottom: 6px;',
+      '  background: #fff;',
+      '  overflow: hidden;',
+      '}',
+      '',
+      '.acc-item summary {',
+      '  padding: ' + sz.pad + ';',
+      '  font-size: ' + sz.font + ';',
+      '  font-weight: 600;',
+      '  cursor: pointer;',
+      '  user-select: none;',
+      '  list-style: none;',
+      '}',
+      '',
+      '.acc-item summary::-webkit-details-marker { display: none; }',
+      '',
+      '.acc-item summary::before {',
+      '  content: "▸";',
+      '  display: inline-block;',
+      '  margin-right: 8px;',
+      '  color: #4f6ef7;',
+      '  transition: transform .15s;',
+      '}',
+      '',
+      '.acc-item[open] summary::before { transform: rotate(90deg); }',
+      '',
+      '.acc-item summary:hover { background: #f5f7ff; }',
+      '',
+      '.acc-body {',
+      '  padding: ' + sz.pad + ';',
+      '  padding-top: 0;',
+      '  font-size: ' + sz.font + ';',
+      '  color: #4b5563;',
+      '  line-height: 1.6;',
+      '}',
+      '',
+      '/* 아코디언 템플릿: 채움 헤더 */',
+      '.acc-filled .acc-item summary { background: #f3f4f6; }',
+      '.acc-filled .acc-item summary:hover { background: #e8ecfb; }',
+      '.acc-filled .acc-body { padding: ' + sz.pad + '; border-top: 1px solid #e5e7eb; }',
+      '',
+      '/* 아코디언 템플릿: 라인 (미니멀) */',
+      '.acc-line .acc-item {',
+      '  border: none;',
+      '  border-bottom: 1px solid #d1d5db;',
+      '  border-radius: 0;',
+      '  margin-bottom: 0;',
+      '  background: transparent;',
+      '}',
+      '.acc-line .acc-item summary { padding-left: 0; padding-right: 0; }',
+      '.acc-line .acc-item summary:hover { background: transparent; color: #3d59e0; }',
+      '.acc-line .acc-body { padding-left: 0; padding-right: 0; }',
+      '',
+      '/* 아코디언 템플릿: 분리 카드 */',
+      '.acc-card .acc-item {',
+      '  border: none;',
+      '  border-radius: 10px;',
+      '  margin-bottom: 10px;',
+      '  box-shadow: 0 1px 3px rgba(15, 23, 42, .1), 0 4px 14px rgba(15, 23, 42, .07);',
+      '}',
+      '',
+      '/* 탭 */',
+      '.form-tabs { margin-bottom: ' + fieldGap + '; }',
+      '',
+      '.tab-list {',
+      '  display: flex;',
+      '  gap: 2px;',
+      '  border-bottom: 2px solid #e5e7eb;',
+      '  margin-bottom: 12px;',
+      '}',
+      '',
+      '.tab-btn {',
+      '  padding: 8px 16px;',
+      '  border: none;',
+      '  border-bottom: 2px solid transparent;',
+      '  margin-bottom: -2px;',
+      '  background: transparent;',
+      '  font-size: ' + sz.font + ';',
+      '  font-weight: 600;',
+      '  font-family: inherit;',
+      '  color: #6b7280;',
+      '  cursor: pointer;',
+      '}',
+      '',
+      '.tab-btn:hover { color: #1f2937; }',
+      '.tab-btn.active { color: #3d59e0; border-bottom-color: #3d59e0; }', /* AA 대비 확보 */
+      '.tab-btn:focus-visible { outline: 2px solid #3d59e0; outline-offset: -2px; }',
+      '',
+      '.tab-panel {',
+      '  display: none;',
+      '  font-size: ' + sz.font + ';',
+      '  color: #4b5563;',
+      '  line-height: 1.6;',
+      '}',
+      '',
+      '.tab-panel.active { display: block; }',
+      '',
+      '/* 탭 템플릿: 알약형 */',
+      '.tabs-pill .tab-list { border-bottom: none; gap: 6px; }',
+      '.tabs-pill .tab-btn {',
+      '  border: 1px solid #d1d5db;',
+      '  border-radius: 999px;',
+      '  margin-bottom: 0;',
+      '  padding: 7px 16px;',
+      '}',
+      '.tabs-pill .tab-btn.active { background: #3d59e0; border-color: #3d59e0; color: #fff; }',
+      '',
+      '/* 탭 템플릿: 박스형 */',
+      '.tabs-boxed .tab-list { gap: 4px; border-bottom: 1px solid #d1d5db; }',
+      '.tabs-boxed .tab-btn {',
+      '  border: 1px solid transparent;',
+      '  border-radius: 8px 8px 0 0;',
+      '  margin-bottom: -1px;',
+      '}',
+      '.tabs-boxed .tab-btn.active {',
+      '  background: #fff;',
+      '  border-color: #d1d5db;',
+      '  border-bottom-color: #fff;',
+      '  color: #3d59e0;',
+      '}',
+      '',
+      '/* 탭 템플릿: 세그먼트 */',
+      '.tabs-segment .tab-list {',
+      '  display: inline-flex;',
+      '  border-bottom: none;',
+      '  background: #eef0f4;',
+      '  border-radius: 10px;',
+      '  padding: 4px;',
+      '  gap: 4px;',
+      '}',
+      '.tabs-segment .tab-btn { border: none; margin-bottom: 0; border-radius: 7px; padding: 6px 14px; }',
+      '.tabs-segment .tab-btn.active { background: #fff; color: #1f2937; box-shadow: 0 1px 3px rgba(15, 23, 42, .18); }',
+      '',
+      '/* 범위 슬라이더 */',
+      '.form-range {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  gap: 12px;',
+      '}',
+      '',
+      '.form-range input[type="range"] {',
+      '  flex: 1 1 auto;',
+      '  padding: 0;',
+      '  border: none;',
+      '  background: transparent;',
+      '  accent-color: #4f6ef7;',
+      '}',
+      '',
+      '.form-range output {',
+      '  min-width: 42px;',
+      '  padding: 3px 8px;',
+      '  border-radius: 6px;',
+      '  background: #eef1ff;',
+      '  color: #3450c9;', /* AA 대비 확보 */
+      '  font-size: 13px;',
+      '  font-weight: 600;',
+      '  text-align: center;',
+      '}',
+      '',
+      '/* 색상 입력: 전용 크기 규칙 */',
+      '.form-field input[type="color"] {',
+      '  width: 56px;',
+      '  height: 38px;',
+      '  padding: 3px;',
+      '  border: 1px solid #d1d5db;',
+      '  border-radius: ' + th.taRadius + ';',
+      '  background: #fff;',
+      '  cursor: pointer;',
+      '}',
+      '',
+      '.form-field input[type="color"]:focus-visible {',
+      '  outline: 2px solid #4f6ef7;',
+      '  outline-offset: 2px;',
+      '}',
+      '',
+      '/* 토글 스위치 */',
+      '.form-switch {',
+      '  display: inline-flex;',
+      '  align-items: center;',
+      '  gap: 10px;',
+      '  cursor: pointer;',
+      '  font-size: ' + sz.font + ';',
+      '}',
+      '',
+      '.form-switch input { position: absolute; opacity: 0; pointer-events: none; }',
+      '',
+      '.switch-track {',
+      '  position: relative;',
+      '  width: 40px;',
+      '  height: 22px;',
+      '  flex: 0 0 40px;',
+      '  border-radius: 999px;',
+      '  background: #d1d5db;',
+      '  transition: background .15s;',
+      '}',
+      '',
+      '.switch-track::after {',
+      '  content: "";',
+      '  position: absolute;',
+      '  top: 2px;',
+      '  left: 2px;',
+      '  width: 18px;',
+      '  height: 18px;',
+      '  border-radius: 50%;',
+      '  background: #fff;',
+      '  box-shadow: 0 1px 3px rgba(0,0,0,.25);',
+      '  transition: transform .15s;',
+      '}',
+      '',
+      '.form-switch input:checked + .switch-track { background: #4f6ef7; }',
+      '.form-switch input:checked + .switch-track::after { transform: translateX(18px); }',
+      '',
+      '/* 키보드 포커스 표시 (WCAG 2.4.7) */',
+      '.form-switch input:focus-visible + .switch-track {',
+      '  outline: 2px solid #4f6ef7;',
+      '  outline-offset: 2px;',
+      '}',
+      '',
+      '.switch-label { font-weight: 600; }',
+      '',
+      '/* 이미지 · 여백 · HTML 블록 */',
+      '.form-image { margin: 0 0 ' + fieldGap + '; }',
+      '.form-image img { max-width: 100%; height: auto; border-radius: ' + th.taRadius + '; display: inline-block; }',
+      '.form-html { margin-bottom: ' + fieldGap + '; }',
+      '',
+      '/* 검증 에러 표시 — :user-invalid 미지원 브라우저는 [aria-invalid] 가 폴백 */',
+      '.form-field input:user-invalid,',
+      '.form-field textarea:user-invalid,',
+      '.form-field select:user-invalid,',
+      '.form-field [aria-invalid="true"] {',
+      '  border-color: #ef4444;',
+      '  background-color: #fef2f2;',
+      '}',
+      '',
+      '.form-error {',
+      '  margin: 6px 0 0;',
+      '  font-size: 12.5px;',
+      '  font-weight: 600;',
+      '  color: #dc2626;',
+      '}',
+      '',
+      '@media (max-width: 640px) {',
+      '  .form-col { flex-basis: 100%; }',
+      '}'
+    ]);
+
+    /* ── 라벨 나란히(왼쪽) 배치 ──
+     * fieldset 그룹(legend 특수 렌더링)·버튼(라벨 없음)·스위치(라벨 일체형)는 제외 */
+    if (style.labelPos === 'side') {
+      var sideSel = '.form-field:not(.form-group):not(.form-actions):not(.form-switch-field)';
+      var labelPadTop = sz.pad.split(' ')[0]; /* 입력 상단 패딩과 라벨 시각 정렬 */
+      var labelWidth = (parseInt(style.labelWidth, 10) || 90) + 'px';
+      css = css.concat([
+        '',
+        '/* 라벨 나란히(왼쪽) 배치 */',
+        sideSel + ' {',
+        '  display: grid;',
+        '  grid-template-columns: ' + labelWidth + ' minmax(0, 1fr);',
+        '  align-items: start;',
+        '  column-gap: 12px;',
+        '}',
+        '',
+        sideSel + ' > label {',
+        '  margin-bottom: 0;',
+        '  padding-top: ' + labelPadTop + ';',
+        '}',
+        '',
+        '.form-help { grid-column: 2; }',
+        '',
+        '@media (max-width: 640px) {',
+        '  ' + sideSel + ' { display: block; }',
+        '  ' + sideSel + ' > label { padding-top: 0; margin-bottom: 6px; }',
+        '}'
+      ]);
+    }
+
+    /* ── 다크 테마 전용 폼 전체 오버라이드 ──
+     * .generated-form 하위로 스코프 — 미리보기/내보내기에서 완전한 다크,
+     * 에디터 캔버스(래퍼 없음)에서는 컨트롤만 다크로 보임 */
+    if (style.theme === 'dark') {
+      css = css.concat([
+        '',
+        '/* 다크 테마 */',
+        '.generated-form {',
+        '  background: #1e2333;',
+        '  border-radius: 14px;',
+        '  color: #e5e9f5;',
+        '}',
+        '',
+        '.generated-form .form-field > label,',
+        '.generated-form .form-group > legend { color: #e5e9f5; }',
+        '.generated-form .form-check { color: #dbe1f0; }',
+        '.generated-form .form-help { color: #98a2b8; }',
+        '.generated-form .form-text { color: #b7c0d1; }',
+        '.generated-form .form-heading { color: #f0f3fb; }',
+        '.generated-form .form-divider { border-top-color: #3a4160; }',
+        '.generated-form ::placeholder { color: #8a94ad; }', /* 다크 배경 AA 대비 */
+        '.generated-form .form-field input[type="color"] { background: #272e44; border-color: #3a4160; }',
+        '.generated-form .form-switch input:focus-visible + .switch-track { outline-color: #8fa2ff; }',
+        '',
+        '.generated-form .acc-item { background: #272e44; border-color: #3a4160; }',
+        '.generated-form .acc-item summary { color: #e5e9f5; }',
+        '.generated-form .acc-item summary:hover { background: #2e3650; }',
+        '.generated-form .acc-body { color: #b7c0d1; }',
+        '.generated-form .acc-filled .acc-item summary { background: #2e3650; }',
+        '.generated-form .acc-filled .acc-body { border-top-color: #3a4160; }',
+        '.generated-form .acc-line .acc-item { background: transparent; border-bottom-color: #3a4160; }',
+        '.generated-form .acc-line .acc-item summary:hover { background: transparent; color: #8fa2ff; }',
+        '.generated-form .acc-card .acc-item { box-shadow: 0 2px 10px rgba(0, 0, 0, .4); }',
+        '',
+        '.generated-form .tab-list { border-bottom-color: #3a4160; }',
+        '.generated-form .tab-btn { color: #98a2b8; }',
+        '.generated-form .tab-btn:hover { color: #e5e9f5; }',
+        '.generated-form .tab-btn.active { color: #8fa2ff; border-bottom-color: #8fa2ff; }',
+        '.generated-form .tab-panel { color: #b7c0d1; }',
+        '.generated-form .tabs-pill .tab-btn { border-color: #3a4160; }',
+        '.generated-form .tabs-pill .tab-btn.active { background: #6f86ff; border-color: #6f86ff; color: #131832; }',
+        '.generated-form .tabs-boxed .tab-list { border-bottom-color: #3a4160; }',
+        '.generated-form .tabs-boxed .tab-btn.active { background: #272e44; border-color: #3a4160; border-bottom-color: #272e44; }',
+        '.generated-form .tabs-segment .tab-list { background: #272e44; }',
+        '.generated-form .tabs-segment .tab-btn.active { background: #3a4160; color: #e5e9f5; box-shadow: none; }',
+        '',
+        '.generated-form .form-btn[type="reset"] { background: #3a4160; color: #dbe1f0; }',
+        '.generated-form .form-range output { background: #2a3350; color: #9db1ff; }',
+        '.generated-form .form-error { color: #f87171; }',
+        '.generated-form .form-field [aria-invalid="true"] { background-color: #3a2530; }',
+        '.generated-form .switch-track { background: #3a4160; }',
+        '.generated-form .form-switch input:checked + .switch-track { background: #6f86ff; }'
+      ]);
+    }
+
+    return css.join('\n');
+  }
+
+  /* ── 생성 폼 전용 JS ───────────────────────────
+   * 기본 제출 핸들러 + 폼에 포함된 컴포넌트에 따라 조건부 블록 추가 */
+  /* required 체크박스 그룹 존재 여부 (그룹 검증 JS 조건부 생성용) */
+  function hasRequiredCheckboxGroup(state) {
+    return state.rows.some(function (row) {
+      return row.cols.some(function (col) {
+        return col.elements.some(function (el) {
+          return el.type === 'checkbox-group' && el.props.required;
+        });
+      });
+    });
+  }
+
+  function genJS(state) {
+    var js = [
+      '// 생성된 폼 제출 처리 (인라인 검증 포함)',
+      'var form = document.getElementById("generated-form");',
+      '',
+      '// 필드의 에러 표시 제거',
+      'function clearFieldError(field) {',
+      '  field.removeAttribute("aria-invalid");',
+      '  var host = field.closest(".form-field") || form;',
+      '  var err = host.querySelector(".form-error");',
+      '  if (err) err.remove();',
+      '}',
+      '',
+      '// 입력을 다시 시작하면 해당 필드의 에러 즉시 해제',
+      '// (그룹은 aria-invalid 가 첫 input 에만 붙으므로 필드 단위로 탐색)',
+      'form.addEventListener("input", function (e) {',
+      '  var field = e.target;',
+      '  if (field.getAttribute && field.getAttribute("aria-invalid")) {',
+      '    clearFieldError(field);',
+      '    return;',
+      '  }',
+      '  var host = field.closest ? field.closest(".form-field") : null;',
+      '  if (host) {',
+      '    var invalid = host.querySelector("[aria-invalid]");',
+      '    if (invalid && invalid.validity && invalid.validity.valid) {',
+      '      clearFieldError(invalid);',
+      '    }',
+      '  }',
+      '});',
+      '',
+      'form.addEventListener("submit", function (e) {',
+      '  e.preventDefault();',
+      '',
+      '  // 이전 에러 초기화',
+      '  form.querySelectorAll(".form-error").forEach(function (n) { n.remove(); });',
+      '  form.querySelectorAll("[aria-invalid]").forEach(function (n) { n.removeAttribute("aria-invalid"); });',
+      '',
+      '  // HTML5 유효성 검사 → 필드별 인라인 에러 표시',
+      '  if (!form.checkValidity()) {',
+      '    var firstInvalid = null;',
+      '    form.querySelectorAll("input, select, textarea").forEach(function (field) {',
+      '      if (field.validity.valid) return;',
+      '      field.setAttribute("aria-invalid", "true");',
+      '      var msg = document.createElement("p");',
+      '      msg.className = "form-error";',
+      '      msg.textContent = field.validationMessage;',
+      '      (field.closest(".form-field") || form).appendChild(msg);',
+      '      if (!firstInvalid) firstInvalid = field;',
+      '    });',
+      '    if (firstInvalid) firstInvalid.focus();',
+      '    return;',
+      '  }',
+      '',
+      '  // 폼 값 수집 (checkbox 는 배열로)',
+      '  var formData = new FormData(this);',
+      '  var values = {};',
+      '  formData.forEach(function (value, key) {',
+      '    if (Object.prototype.hasOwnProperty.call(values, key)) {',
+      '      if (!Array.isArray(values[key])) values[key] = [values[key]];',
+      '      values[key].push(value);',
+      '    } else {',
+      '      values[key] = value;',
+      '    }',
+      '  });',
+      '',
+      '  console.log("폼 제출 값:", values);',
+      '',
+      '  // TODO: 여기에 실제 제출 로직을 작성하세요.',
+      '  // 예: fetch("/api/submit", { method: "POST", body: formData });',
+      '  alert("폼이 제출되었습니다! (콘솔에서 값을 확인하세요)");',
+      '});'
+    ];
+
+    if (state && hasRequiredCheckboxGroup(state)) {
+      js = js.concat([
+        '',
+        '// 체크박스 그룹 필수(최소 1개 선택) 검증',
+        'document.querySelectorAll(".form-group[data-required]").forEach(function (group) {',
+        '  var first = group.querySelector("input[type=checkbox]");',
+        '  function syncGroupValidity() {',
+        '    var anyChecked = !!group.querySelector("input[type=checkbox]:checked");',
+        '    first.setCustomValidity(anyChecked ? "" : "최소 1개 이상 선택하세요.");',
+        '  }',
+        '  syncGroupValidity();',
+        '  group.addEventListener("change", syncGroupValidity);',
+        '  // input 은 change 보다 먼저 form 까지 버블되므로, 에러 해제 검사 전에 유효성 동기화',
+        '  group.addEventListener("input", syncGroupValidity);',
+        '});'
+      ]);
+    }
+
+    if (state && hasType(state, 'range')) {
+      js = js.concat([
+        '',
+        '// 범위 슬라이더 값 표시',
+        'document.querySelectorAll(".form-range").forEach(function (wrap) {',
+        '  var input = wrap.querySelector("input[type=range]");',
+        '  var output = wrap.querySelector("output");',
+        '  var sync = function () { output.value = input.value; };',
+        '  input.addEventListener("input", sync);',
+        '  sync();',
+        '});'
+      ]);
+    }
+
+    if (state && hasType(state, 'tabs')) {
+      js = js.concat([
+        '',
+        '// 탭 전환 (클릭 + 키보드: ←/→/Home/End, WAI-ARIA 탭 패턴)',
+        'document.querySelectorAll(".form-tabs").forEach(function (tabs) {',
+        '  var btns = Array.prototype.slice.call(tabs.querySelectorAll(".tab-btn"));',
+        '  var panels = tabs.querySelectorAll(".tab-panel");',
+        '',
+        '  function activate(i, moveFocus) {',
+        '    btns.forEach(function (b, j) {',
+        '      var on = j === i;',
+        '      b.classList.toggle("active", on);',
+        '      b.setAttribute("aria-selected", on ? "true" : "false");',
+        '      b.tabIndex = on ? 0 : -1;',
+        '    });',
+        '    panels.forEach(function (p, j) {',
+        '      p.classList.toggle("active", j === i);',
+        '    });',
+        '    if (moveFocus) btns[i].focus();',
+        '  }',
+        '',
+        '  btns.forEach(function (btn, i) {',
+        '    btn.addEventListener("click", function () { activate(i); });',
+        '    btn.addEventListener("keydown", function (e) {',
+        '      var next = null;',
+        '      if (e.key === "ArrowRight") next = (i + 1) % btns.length;',
+        '      else if (e.key === "ArrowLeft") next = (i - 1 + btns.length) % btns.length;',
+        '      else if (e.key === "Home") next = 0;',
+        '      else if (e.key === "End") next = btns.length - 1;',
+        '      if (next !== null) {',
+        '        e.preventDefault();',
+        '        activate(next, true);',
+        '      }',
+        '    });',
+        '  });',
+        '});'
+      ]);
+    }
+
+    return js.join('\n');
+  }
+
+  /* ── 단일 HTML 파일 (미리보기/다운로드 공용) ──────── */
+  function genStandalone(state) {
+    // "</script>" 문자열이 직접 등장하면 상위 문서 파서가 스크립트를 조기
+    // 종료시키므로 분리해서 조합한다.
+    var scriptClose = '</scr' + 'ipt>';
+    return [
+      '<!DOCTYPE html>',
+      '<html lang="ko">',
+      '<head>',
+      '<meta charset="UTF-8">',
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+      '<title>생성된 폼</title>',
+      '<style>',
+      genCSS(state),
+      '</style>',
+      '</head>',
+      '<body>',
+      genHTML(state),
+      '<script>',
+      genJS(state),
+      scriptClose,
+      '</body>',
+      '</html>'
+    ].join('\n');
+  }
+
+  FE.codegen = {
+    genHTML: genHTML,
+    genCSS: genCSS,
+    genJS: genJS,
+    genStandalone: genStandalone,
+    escapeHtml: escapeHtml,
+    hasType: hasType,
+    /* 캔버스가 내보내기와 동일한 마크업을 렌더하도록 공유 (WYSIWYG 보장) */
+    renderElementHTML: function (el) { return renderElement(el, ''); }
+  };
+})();
