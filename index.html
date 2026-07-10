@@ -53,8 +53,12 @@
       <div class="canvas" id="canvas"><!-- js/editor.js 가 채움 --></div>
       <button id="btn-add-row" class="add-row-btn">＋ 행 추가</button>
       <div class="preview-pane" id="preview-pane" hidden>
-        <!-- sandbox: allow-same-origin 제외 → 삽입된 HTML/스크립트가 에디터 문서에 접근 불가 -->
-        <iframe id="preview-frame" title="폼 미리보기" sandbox="allow-scripts allow-forms allow-modals"></iframe>
+        <!-- 뷰포트 토글 — 미리보기 iframe 폭을 기기 크기로 제한 (js/editor.js 가 채움) -->
+        <div class="preview-toolbar" id="preview-toolbar"></div>
+        <div class="preview-stage" id="preview-stage">
+          <!-- sandbox: allow-same-origin 제외 → 삽입된 HTML/스크립트가 에디터 문서에 접근 불가 -->
+          <iframe id="preview-frame" title="폼 미리보기" sandbox="allow-scripts allow-forms allow-modals"></iframe>
+        </div>
       </div>
     </main>
 

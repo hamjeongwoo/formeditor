@@ -1346,9 +1346,58 @@
   /* ── 미리보기 ─────────────────────────────────── */
   var previewing = false;
 
+  /* 뷰포트 프리셋 — width 가 빈값이면 폭 제한 없음(100%) */
+  var VIEWPORT_KEY = 'formeditor-preview-viewport-v1';
+  var previewViewports = [
+    { value: 'mobile',  label: '모바일',  hint: '375px' },
+    { value: 'tablet',  label: '태블릿',  hint: '768px' },
+    { value: 'desktop', label: '데스크톱', hint: '100%' }
+  ];
+  var previewViewport = 'desktop';
+
+  /* 선택된 뷰포트를 pane 의 data-viewport 로 반영 — 실제 폭은 CSS 가 담당.
+   * iframe 이 열 때마다 재생성돼도 CSS 선택자가 새 iframe 에 그대로 적용된다. */
+  function applyPreviewViewport() {
+    var pane = document.getElementById('preview-pane');
+    pane.setAttribute('data-viewport', previewViewport);
+    document.querySelectorAll('#preview-toolbar .preview-vp').forEach(function (b) {
+      var active = b.dataset.vp === previewViewport;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
   function initPreview() {
     var btn = document.getElementById('btn-preview');
     var pane = document.getElementById('preview-pane');
+    var stage = document.getElementById('preview-stage');
+    var toolbarEl = document.getElementById('preview-toolbar');
+
+    /* 마지막 선택 뷰포트 복원 (미리보기를 닫았다 열거나 새로고침해도 유지) */
+    try {
+      var savedVp = localStorage.getItem(VIEWPORT_KEY);
+      previewViewports.forEach(function (vp) {
+        if (vp.value === savedVp) previewViewport = savedVp;
+      });
+    } catch (e) { /* 저장 불가 환경은 기본값 유지 */ }
+
+    /* 뷰포트 토글 버튼 생성 */
+    previewViewports.forEach(function (vp) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'preview-vp';
+      b.dataset.vp = vp.value;
+      b.title = vp.label + ' 뷰포트 (' + vp.hint + ')';
+      b.innerHTML = esc(vp.label) + ' <span class="preview-vp-hint">' + esc(vp.hint) + '</span>';
+      b.addEventListener('click', function () {
+        if (previewViewport === vp.value) return;
+        previewViewport = vp.value;
+        try { localStorage.setItem(VIEWPORT_KEY, previewViewport); } catch (e) { /* 무시 */ }
+        applyPreviewViewport();
+      });
+      toolbarEl.appendChild(b);
+    });
+    applyPreviewViewport();
 
     btn.addEventListener('click', function () {
       previewing = !previewing;
@@ -1364,7 +1413,7 @@
         frame.title = '폼 미리보기';
         frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals');
         frame.srcdoc = FE.codegen.genStandalone(state);
-        pane.replaceChild(frame, old);
+        stage.replaceChild(frame, old);
       }
     });
   }
