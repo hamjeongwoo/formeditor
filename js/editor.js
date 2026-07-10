@@ -22,6 +22,11 @@
     if (FE.inputCommon.types.indexOf(type) > -1) {
       props = Object.assign({}, FE.inputCommon.defaults(), props);
     }
+    /* 검증 규칙 기본값 (지원 타입만 — 글자수/패턴/숫자 범위) */
+    var vc = FE.validationCommon;
+    if (vc.lengthTypes.indexOf(type) > -1)  props = Object.assign({}, vc.lengthDefaults(), props);
+    if (vc.patternTypes.indexOf(type) > -1) props = Object.assign({}, vc.patternDefaults(), props);
+    if (vc.numberTypes.indexOf(type) > -1)  props = Object.assign({}, vc.numberDefaults(), props);
     return { id: uid(), type: type, props: props };
   }
 
@@ -798,6 +803,18 @@
     def.schema.forEach(function (field) {
       propsBody.appendChild(buildPropField(el, field));
     });
+
+    /* 검증 규칙 섹션 (지원 타입만 — 글자수/패턴/숫자 범위) */
+    var vFields = FE.validationSchemaFor(el.type);
+    if (vFields.length) {
+      var vSep = document.createElement('div');
+      vSep.className = 'props-sep';
+      vSep.textContent = '검증 규칙';
+      propsBody.appendChild(vSep);
+      vFields.forEach(function (field) {
+        propsBody.appendChild(buildPropField(el, field));
+      });
+    }
 
     /* 공통 속성 섹션 (모든 컴포넌트) */
     var sep = document.createElement('div');

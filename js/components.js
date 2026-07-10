@@ -349,6 +349,48 @@
     ]
   };
 
+  /* ── 검증 규칙 속성 (타입별) ──────────────────────
+   * 텍스트 계열: 글자수(minlength/maxlength) + 패턴(pattern)
+   *   — textarea 는 pattern 속성을 지원하지 않으므로 글자수만,
+   * 숫자: 범위(min/max)·간격(step).
+   * 빈값 속성은 생성 HTML 에 출력하지 않는다 (codegen.validationAttrs). */
+  var validationCommon = {
+    lengthTypes: ['text', 'email', 'password', 'tel', 'url', 'textarea'],
+    patternTypes: ['text', 'email', 'password', 'tel', 'url'],
+    numberTypes: ['number'],
+    lengthDefaults: function () {
+      return { minLength: '', maxLength: '' };
+    },
+    patternDefaults: function () {
+      return { pattern: '', patternMessage: '' };
+    },
+    numberDefaults: function () {
+      return { min: '', max: '', step: '' };
+    },
+    lengthSchema: [
+      { key: 'minLength', label: '최소 글자수 (minlength)', kind: 'text' },
+      { key: 'maxLength', label: '최대 글자수 (maxlength)', kind: 'text' }
+    ],
+    patternSchema: [
+      { key: 'pattern',        label: '패턴 (정규식, pattern)', kind: 'text' },
+      { key: 'patternMessage', label: '패턴 불일치 오류 메시지', kind: 'text' }
+    ],
+    numberSchema: [
+      { key: 'min',  label: '최솟값 (min)',  kind: 'text' },
+      { key: 'max',  label: '최댓값 (max)',  kind: 'text' },
+      { key: 'step', label: '간격 (step)',   kind: 'text' }
+    ]
+  };
+
+  /* 타입에 노출할 검증 규칙 스키마 (지원하지 않는 타입은 빈 배열) */
+  function validationSchemaFor(type) {
+    var fields = [];
+    if (validationCommon.lengthTypes.indexOf(type) > -1) fields = fields.concat(validationCommon.lengthSchema);
+    if (validationCommon.patternTypes.indexOf(type) > -1) fields = fields.concat(validationCommon.patternSchema);
+    if (validationCommon.numberTypes.indexOf(type) > -1) fields = fields.concat(validationCommon.numberSchema);
+    return fields;
+  }
+
   /* ── 공통 속성 (모든 컴포넌트의 속성 패널 하단에 표시) ── */
   function commonDefaults() {
     return { align: '', marginBottom: '', customClass: '' };
@@ -432,4 +474,6 @@
   window.FormEditor.commonSchema = commonSchema;
   window.FormEditor.styleOptions = styleOptions;
   window.FormEditor.inputCommon = inputCommon;
+  window.FormEditor.validationCommon = validationCommon;
+  window.FormEditor.validationSchemaFor = validationSchemaFor;
 })();
