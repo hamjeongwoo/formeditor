@@ -229,23 +229,29 @@
       return;
     }
 
-    state.rows.forEach(function (row) {
-      canvasEl.appendChild(renderRow(row));
+    state.rows.forEach(function (row, i) {
+      canvasEl.appendChild(renderRow(row, i, state.rows.length));
     });
   }
 
-  function renderRow(row) {
+  function renderRow(row, index, total) {
     var rowEl = document.createElement('div');
     rowEl.className = 'row';
     rowEl.dataset.id = row.id;
 
     var head = document.createElement('div');
     head.className = 'row-head';
+    /* 경계 행에서는 이동 버튼 비활성화 — 무동작 클릭 대신 상태를 눈에 보이게 */
     head.innerHTML =
       '<span class="row-handle" draggable="true" title="드래그하여 행 순서 변경">⠿</span>' +
       '<span class="row-label">' + row.cols.map(function (c) { return c.width; }).join(' + ') + '</span>' +
-      '<button class="row-layout" title="열 레이아웃 변경">⊞</button>' +
-      '<button class="row-del" title="행 삭제">✕</button>';
+      '<button class="row-up" title="행 위로 이동" aria-label="행 위로 이동"' +
+        (index === 0 ? ' disabled' : '') + '>↑</button>' +
+      '<button class="row-down" title="행 아래로 이동" aria-label="행 아래로 이동"' +
+        (index === total - 1 ? ' disabled' : '') + '>↓</button>' +
+      '<button class="row-dup" title="행 복제" aria-label="행 복제">⧉</button>' +
+      '<button class="row-layout" title="열 레이아웃 변경" aria-label="열 레이아웃 변경">⊞</button>' +
+      '<button class="row-del" title="행 삭제" aria-label="행 삭제">✕</button>';
     rowEl.appendChild(head);
 
     var colsEl = document.createElement('div');
@@ -654,6 +660,21 @@
         return;
       }
 
+      /* 행 위/아래 이동 */
+      var rowMove = e.target.closest('.row-up, .row-down');
+      if (rowMove) {
+        moveRow(Number(rowMove.closest('.row').dataset.id),
+                rowMove.classList.contains('row-up') ? -1 : 1);
+        return;
+      }
+
+      /* 행 복제 */
+      var rowDup = e.target.closest('.row-dup');
+      if (rowDup) {
+        duplicateRow(Number(rowDup.closest('.row').dataset.id));
+        return;
+      }
+
       /* 행 삭제 */
       var rowDel = e.target.closest('.row-del');
       if (rowDel) {
@@ -748,6 +769,46 @@
     var n = 2;
     while (used[candidate]) candidate = base + '_copy' + n++;
     return candidate;
+  }
+
+  /* 행 전체를 한 칸 위/아래 이동 (경계에서는 무동작 — 버튼도 비활성화됨) */
+  function moveRow(id, dir) {
+    var idx = findRowIndex(id);
+    if (idx < 0) return;
+    var to = idx + dir;
+    if (to < 0 || to >= state.rows.length) return;
+    pushHistory();
+    var moved = state.rows.splice(idx, 1)[0];
+    state.rows.splice(to, 0, moved);
+    render();
+  }
+
+  /* 행 복제: 행·열·요소 전부 새 id 발급 후 원본 바로 아래에 삽입.
+   * name 은 삽입 뒤 하나씩 유일화해야 복제본끼리도 충돌하지 않는다
+   * (uniqueFieldName 이 state 전체를 훑으므로 앞서 바꾼 이름이 다음 검사에 반영됨) */
+  function duplicateRow(id) {
+    var idx = findRowIndex(id);
+    if (idx < 0) return;
+    pushHistory();
+    var copy = clone(state.rows[idx]);
+    copy.id = uid();
+    var copiedEls = [];
+    copy.cols.forEach(function (col) {
+      col.id = uid();
+      col.elements.forEach(function (el) {
+        el.id = uid();
+        copiedEls.push(el);
+      });
+    });
+    state.rows.splice(idx + 1, 0, copy);
+    copiedEls.forEach(function (el) {
+      /* name 그대로 복사하면 라디오 그룹 병합 등 충돌 → 요소 복제와 동일 규칙 */
+      if (el.props.name && el.props.name.trim()) {
+        el.props.name = uniqueFieldName(el.props.name.trim());
+      }
+    });
+    render();
+    toast('행이 복제되었습니다 — 실행취소: Ctrl+Z');
   }
 
   /* 같은 열 안에서 한 칸 위/아래 이동 (경계에서는 무동작) */
