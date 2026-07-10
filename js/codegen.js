@@ -223,6 +223,32 @@
         break;
       }
 
+      case 'rating': {
+        /* max 검증: NaN→5, 2~10 범위로 클램프 */
+        var rMax = parseInt(p.max, 10); if (isNaN(rMax)) rMax = 5;
+        rMax = Math.min(10, Math.max(2, rMax));
+        /* 기본 선택 점수: 1~max 범위 밖이거나 빈값이면 선택 없음 */
+        var rDef = parseInt(p.defaultValue, 10);
+        if (isNaN(rDef) || rDef < 1 || rDef > rMax) rDef = 0;
+        lines.push(pad + '<fieldset' + rootAttrs(el, 'form-field form-group form-rating') + describedBy(el) + '>');
+        lines.push(pad + '  <legend>' + escapeHtml(p.label) +
+                   (p.required ? ' <span class="req">*</span>' : '') + '</legend>');
+        /* 높은 점수부터 역순 배치 — CSS row-reverse 와 형제 선택자(~)로 별 채움 처리 */
+        lines.push(pad + '  <div class="rating-stars">');
+        for (var rv = rMax; rv >= 1; rv--) {
+          var rid = fieldId(el) + '-' + rv;
+          lines.push(pad + '    <input type="radio" id="' + rid +
+                     '" name="' + escapeHtml(fieldName(el)) + '" value="' + rv + '"' +
+                     (rv === rMax ? req : '') + (rDef === rv ? ' checked' : '') + '>');
+          lines.push(pad + '    <label for="' + rid + '" title="' + rMax + '점 만점에 ' + rv + '점">' +
+                     '<span class="sr-text">' + rMax + '점 만점에 ' + rv + '점</span></label>');
+        }
+        lines.push(pad + '  </div>');
+        if (help) lines.push(help);
+        lines.push(pad + '</fieldset>');
+        break;
+      }
+
       case 'accordion': {
         var accCls = 'form-accordion' +
           (p.variant && p.variant !== 'box' ? ' acc-' + p.variant : '');
@@ -354,9 +380,9 @@
 
   /* ── 스타일 템플릿 정의 ────────────────────────── */
   var SIZES = {
-    sm: { pad: '7px 10px',  font: '13px', label: '13px', btnPad: '9px 18px',  btnFont: '13px', fieldGap: '12px', rowGap: '12px' },
-    md: { pad: '10px 12px', font: '14px', label: '14px', btnPad: '11px 24px', btnFont: '15px', fieldGap: '16px', rowGap: '16px' },
-    lg: { pad: '14px 16px', font: '16px', label: '15px', btnPad: '14px 30px', btnFont: '16px', fieldGap: '20px', rowGap: '20px' }
+    sm: { pad: '7px 10px',  font: '13px', label: '13px', btnPad: '9px 18px',  btnFont: '13px', fieldGap: '12px', rowGap: '12px', star: '20px' },
+    md: { pad: '10px 12px', font: '14px', label: '14px', btnPad: '11px 24px', btnFont: '15px', fieldGap: '16px', rowGap: '16px', star: '24px' },
+    lg: { pad: '14px 16px', font: '16px', label: '15px', btnPad: '14px 30px', btnFont: '16px', fieldGap: '20px', rowGap: '20px', star: '28px' }
   };
 
   var THEMES = {
@@ -814,6 +840,61 @@
       '',
       '.switch-label { font-weight: 600; }',
       '',
+      '/* 별점 — 역순(row-reverse) 배치라 체크된 별의 뒤 형제(~)가 시각적으로 왼쪽 별이 된다 */',
+      '.form-rating .rating-stars {',
+      '  display: flex;',
+      '  flex-direction: row-reverse;',
+      '  justify-content: flex-end;',
+      '  gap: 2px;',
+      '}',
+      '',
+      '/* 라디오는 시각적으로만 숨김 — 키보드 포커스·네이티브 동작(방향키 이동)은 유지 */',
+      '.form-rating input {',
+      '  position: absolute;',
+      '  opacity: 0;',
+      '  pointer-events: none;',
+      '}',
+      '',
+      '.form-rating label {',
+      '  position: relative;',
+      '  font-size: ' + sz.star + ';',
+      '  line-height: 1;',
+      '  color: #6b7280;',
+      '  cursor: pointer;',
+      '  transition: color .1s;',
+      '}',
+      '',
+      '/* 빈 별(☆) ↔ 채운 별(★) 글리프 전환 — 색과 모양이 함께 달라져',
+      ' * forced-colors(고대비)에서도 선택 상태를 구분할 수 있다 */',
+      '.form-rating label::before { content: "☆"; }',
+      '.form-rating input:checked ~ label { color: #f59e0b; }',
+      '.form-rating input:checked ~ label::before { content: "★"; }',
+      '',
+      '/* 호버 미리보기: 컨테이너 호버 중에는 체크 상태 대신 호버 위치까지 채움 */',
+      '.form-rating .rating-stars:hover label { color: #6b7280; }',
+      '.form-rating .rating-stars:hover label::before { content: "☆"; }',
+      '.form-rating .rating-stars label:hover,',
+      '.form-rating .rating-stars label:hover ~ label { color: #f59e0b; }',
+      '.form-rating .rating-stars label:hover::before,',
+      '.form-rating .rating-stars label:hover ~ label::before { content: "★"; }',
+      '',
+      '/* 키보드 포커스 링 (WCAG 2.4.7) — outline 색은 forced-colors 에서 자동 보정 */',
+      '.form-rating input:focus-visible + label {',
+      '  outline: 2px solid #4f6ef7;',
+      '  outline-offset: 2px;',
+      '  border-radius: 4px;',
+      '}',
+      '',
+      '/* 스크린리더 전용 텍스트 ("N점 만점에 N점") */',
+      '.form-rating .sr-text {',
+      '  position: absolute;',
+      '  width: 1px;',
+      '  height: 1px;',
+      '  overflow: hidden;',
+      '  clip: rect(0 0 0 0);',
+      '  white-space: nowrap;',
+      '}',
+      '',
       '/* 이미지 · 여백 · HTML 블록 */',
       '.form-image { margin: 0 0 ' + fieldGap + '; }',
       '.form-image img { max-width: 100%; height: auto; border-radius: ' + th.taRadius + '; display: inline-block; }',
@@ -918,6 +999,14 @@
         '',
         '.generated-form .form-btn[type="reset"] { background: #3a4160; color: #dbe1f0; }',
         '.generated-form .form-range output { background: #2a3350; color: #9db1ff; }',
+        '',
+        '/* 별점 다크: 호버 초기화 선택자도 함께 재정의해 명시도 순서 유지 */',
+        '.generated-form .form-rating label { color: #98a2b8; }',
+        '.generated-form .form-rating input:checked ~ label { color: #fbbf24; }',
+        '.generated-form .form-rating .rating-stars:hover label { color: #98a2b8; }',
+        '.generated-form .form-rating .rating-stars label:hover,',
+        '.generated-form .form-rating .rating-stars label:hover ~ label { color: #fbbf24; }',
+        '.generated-form .form-rating input:focus-visible + label { outline-color: #8fa2ff; }',
         '.generated-form .form-error { color: #f87171; }',
         '.generated-form .form-field [aria-invalid="true"] { background-color: #3a2530; }',
         '.generated-form .switch-track { background: #3a4160; }',
