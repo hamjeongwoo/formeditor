@@ -192,6 +192,14 @@ html, body {
 .palette-item.dragging { opacity: .5; }
 .palette-item:active { cursor: grabbing; }
 
+/* 키보드 포커스 표시 (마우스 클릭에는 나타나지 않음) */
+.palette-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
+  background: #fff;
+}
+
 .palette-icon {
   display: inline-flex;
   align-items: center;

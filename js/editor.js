@@ -142,6 +142,9 @@
     if (!toastEl) {
       toastEl = document.createElement('div');
       toastEl.className = 'toast';
+      /* 스크린리더에도 알림 전달 — 조작을 방해하지 않도록 polite */
+      toastEl.setAttribute('role', 'status');
+      toastEl.setAttribute('aria-live', 'polite');
       document.body.appendChild(toastEl);
     }
     toastEl.textContent = msg;
@@ -320,6 +323,27 @@
   }
 
   /* ── 팔레트 ───────────────────────────────────── */
+  /* 팔레트 키보드 추가: 선택 요소 바로 뒤 → 없으면 마지막 행 첫 열 끝 → 행이 없으면 새 행 */
+  function addElementFromPalette(type) {
+    if (previewing) return; /* 미리보기 중에는 편집 불가 (마우스와 동일 규칙) */
+    pushHistory();
+    var newEl = makeElement(type);
+    var loc = state.selectedId != null ? findElement(state.selectedId) : null;
+    if (loc) {
+      loc.col.elements.splice(loc.ei + 1, 0, newEl);
+    } else if (state.rows.length) {
+      state.rows[state.rows.length - 1].cols[0].elements.push(newEl);
+    } else {
+      var newRow = makeRow(['1']);
+      newRow.cols[0].elements.push(newEl);
+      state.rows.push(newRow);
+    }
+    state.selectedId = newEl.id;
+    render();
+    renderProps();
+    toast(registry[type].name + ' 추가됨 — 위치 이동: Alt+↑/↓');
+  }
+
   function initPalette() {
     var listEl = document.getElementById('palette-list');
     var currentGroup = null;
@@ -337,6 +361,10 @@
       item.className = 'palette-item';
       item.draggable = true;
       item.dataset.type = type;
+      /* 키보드 접근: Tab 으로 진입, Enter/Space 로 캔버스에 추가 */
+      item.tabIndex = 0;
+      item.setAttribute('role', 'button');
+      item.setAttribute('aria-label', def.name + ' — 캔버스에 추가');
       item.innerHTML =
         '<span class="palette-icon">' + esc(def.icon) + '</span>' +
         '<span>' + esc(def.name) + '</span>';
@@ -385,6 +413,24 @@
       var item = e.target.closest('.palette-item');
       if (item) item.classList.remove('dragging');
       endDrag();
+    });
+
+    /* 키보드 조작: Enter/Space = 추가, ↑/↓ = 검색으로 걸러진 항목 사이 이동 */
+    listEl.addEventListener('keydown', function (e) {
+      var item = e.target.closest('.palette-item');
+      if (!item) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        addElementFromPalette(item.dataset.type);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var visible = Array.prototype.filter.call(
+          listEl.querySelectorAll('.palette-item'),
+          function (n) { return !n.hidden; }
+        );
+        var next = visible[visible.indexOf(item) + (e.key === 'ArrowDown' ? 1 : -1)];
+        if (next) next.focus();
+      }
     });
   }
 
@@ -1261,13 +1307,66 @@
   }
 
   /* ── 모달 공통 ────────────────────────────────── */
-  function openModal(id) { document.getElementById(id).hidden = false; }
-  function closeModal(id) { document.getElementById(id).hidden = true; }
+  var modalOpener = {}; /* 모달 id → 열기 직전 포커스 요소 (닫힐 때 복귀) */
+
+  /* 모달 내부의 포커스 가능 요소 목록 (비활성/숨김 제외) */
+  function getFocusable(container) {
+    var nodes = container.querySelectorAll(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    );
+    return Array.prototype.filter.call(nodes, function (n) {
+      return !n.disabled && n.offsetParent !== null;
+    });
+  }
+
+  function openModal(id) {
+    var backdrop = document.getElementById(id);
+    modalOpener[id] = document.activeElement;
+    backdrop.hidden = false;
+    /* 첫 포커스는 닫기 버튼보다 본문 첫 컨트롤 우선 */
+    var focusables = getFocusable(backdrop);
+    var target = null;
+    for (var i = 0; i < focusables.length; i++) {
+      if (!focusables[i].classList.contains('modal-close')) { target = focusables[i]; break; }
+    }
+    if (!target) target = focusables[0];
+    if (target) target.focus();
+  }
+
+  function closeModal(id) {
+    var backdrop = document.getElementById(id);
+    if (backdrop.hidden) return;
+    backdrop.hidden = true;
+    /* 열었던 요소로 포커스 복귀 (재렌더로 사라졌으면 생략) */
+    var opener = modalOpener[id];
+    modalOpener[id] = null;
+    if (opener && document.contains(opener) && typeof opener.focus === 'function') {
+      opener.focus();
+    }
+  }
 
   function initModals() {
     document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
       backdrop.addEventListener('click', function (e) {
-        if (e.target === backdrop) backdrop.hidden = true;
+        if (e.target === backdrop) closeModal(backdrop.id);
+      });
+
+      /* 포커스 트랩: Tab 순환이 모달 밖으로 나가지 않게 가둔다 */
+      backdrop.addEventListener('keydown', function (e) {
+        if (e.key !== 'Tab') return;
+        var focusables = getFocusable(backdrop);
+        if (!focusables.length) return;
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !backdrop.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !backdrop.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
       });
     });
     document.querySelectorAll('.modal-close').forEach(function (btn) {
@@ -1459,7 +1558,8 @@
       } else if (e.key === 'Escape') {
         var openModals = document.querySelectorAll('.modal-backdrop:not([hidden])');
         if (openModals.length) {
-          openModals.forEach(function (m) { m.hidden = true; });
+          /* closeModal 경유 — 모달을 연 요소로 포커스 복귀 */
+          openModals.forEach(function (m) { closeModal(m.id); });
         } else if (typing || e.isComposing) {
           /* 입력/IME 조합 중 Esc 는 편집 종료만 — 선택 해제로 패널을 갈아치우지 않음 */
           e.target.blur();

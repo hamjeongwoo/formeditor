@@ -43,7 +43,7 @@
     <!-- ── 좌측 팔레트 ─────────────────────────────── -->
     <aside class="palette" id="palette">
       <h2 class="panel-title">컴포넌트</h2>
-      <p class="panel-hint">캔버스의 열(column)로 드래그하세요</p>
+      <p class="panel-hint">캔버스의 열(column)로 드래그하거나<br>Enter 키로 추가하세요</p>
       <input type="search" id="palette-search" class="palette-search" placeholder="컴포넌트 검색…">
       <div class="palette-list" id="palette-list"><!-- js/editor.js 가 채움 --></div>
     </aside>
@@ -74,10 +74,10 @@
 
   <!-- ── 행 레이아웃 선택 모달 ───────────────────────── -->
   <div class="modal-backdrop" id="row-modal" hidden>
-    <div class="modal modal-sm">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="row-modal-title">
       <div class="modal-head">
-        <h3>열 레이아웃 선택</h3>
-        <button class="modal-close" data-close="row-modal">✕</button>
+        <h3 id="row-modal-title">열 레이아웃 선택</h3>
+        <button class="modal-close" data-close="row-modal" aria-label="닫기">✕</button>
       </div>
       <div class="layout-grid" id="layout-grid"><!-- js/editor.js 가 채움 --></div>
       <div class="custom-layout">
@@ -93,12 +93,12 @@
 
   <!-- ── 코드 내보내기 모달 ─────────────────────────── -->
   <div class="modal-backdrop" id="code-modal" hidden>
-    <div class="modal modal-lg">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="code-modal-title">
       <div class="modal-head">
-        <h3>생성된 소스코드</h3>
+        <h3 id="code-modal-title">생성된 소스코드</h3>
         <div class="modal-head-actions">
           <button id="btn-download" class="tb-btn tb-btn-primary">⬇ HTML 파일 다운로드</button>
-          <button class="modal-close" data-close="code-modal">✕</button>
+          <button class="modal-close" data-close="code-modal" aria-label="닫기">✕</button>
         </div>
       </div>
       <div class="code-tabs" id="code-tabs">
