@@ -345,11 +345,25 @@
     return lines.join('\n');
   }
 
-  /* 상태에 특정 타입의 요소가 존재하는지 */
+  /* ── 스텝 접근 ──
+   * 신규 상태는 steps 배열, 멀티 스텝 이전 상태(최상위 rows)도 1스텝으로 취급 */
+  function getSteps(state) {
+    if (state && Array.isArray(state.steps)) return state.steps;
+    return [{ title: '', rows: (state && state.rows) || [] }];
+  }
+
+  /* 스텝이 2개 이상일 때만 위저드(인디케이터/네비/슬라이드) 코드가 생성된다 */
+  function isMultiStep(state) {
+    return getSteps(state).length > 1;
+  }
+
+  /* 상태(전 스텝)에 특정 타입의 요소가 존재하는지 */
   function hasType(state, type) {
-    return state.rows.some(function (row) {
-      return row.cols.some(function (col) {
-        return col.elements.some(function (el) { return el.type === type; });
+    return getSteps(state).some(function (step) {
+      return step.rows.some(function (row) {
+        return row.cols.some(function (col) {
+          return col.elements.some(function (el) { return el.type === type; });
+        });
       });
     });
   }
@@ -361,19 +375,68 @@
     if (fs.action && fs.action.trim()) formAttrs += ' action="' + escapeHtml(fs.action.trim()) + '"';
     if (fs.method) formAttrs += ' method="' + escapeHtml(fs.method) + '"';
 
+    var steps = getSteps(state);
+    var multi = steps.length > 1;
+
+    function pushRows(out, rows) {
+      rows.forEach(function (row) {
+        out.push('  <div class="form-row">');
+        row.cols.forEach(function (col) {
+          out.push('    <div class="form-col" style="--w: ' + FE.fractionToPercent(col.width) + '">');
+          col.elements.forEach(function (el) {
+            out.push(renderElement(el, '      '));
+          });
+          out.push('    </div>');
+        });
+        out.push('  </div>');
+      });
+    }
+
     var out = [];
     out.push('<form class="generated-form" id="generated-form"' + formAttrs + ' novalidate>');
-    state.rows.forEach(function (row) {
-      out.push('  <div class="form-row">');
-      row.cols.forEach(function (col) {
-        out.push('    <div class="form-col" style="--w: ' + FE.fractionToPercent(col.width) + '">');
-        col.elements.forEach(function (el) {
-          out.push(renderElement(el, '      '));
-        });
-        out.push('    </div>');
-      });
+
+    if (!multi) {
+      /* 스텝 1개 = 기존과 동일한 단일 폼 출력 (위저드 마크업 없음) */
+      pushRows(out, steps[0].rows);
+      out.push('</form>');
+      return out.join('\n');
+    }
+
+    /* 스텝 위치 인디케이터 */
+    if (fs.stepIndicator === 'bar') {
+      out.push('  <div class="step-progress">');
+      out.push('    <div class="step-progress-track"><div class="step-progress-fill" style="width: ' +
+        (100 / steps.length).toFixed(2) + '%"></div></div>');
+      out.push('    <p class="step-progress-text" aria-live="polite">1 / ' + steps.length +
+        ' 단계 — ' + escapeHtml(steps[0].title || '') + '</p>');
       out.push('  </div>');
+    } else {
+      out.push('  <ol class="step-indicator">');
+      steps.forEach(function (step, i) {
+        out.push('    <li' + (i === 0 ? ' class="active" aria-current="step"' : '') + '>' +
+          '<span class="step-num">' + (i + 1) + '</span>' +
+          '<span class="step-title">' + escapeHtml(step.title || (i + 1) + '단계') + '</span></li>');
+      });
+      out.push('  </ol>');
+    }
+
+    /* 스텝 패널 — 첫 스텝만 표시, 전환은 생성 JS 가 담당 */
+    out.push('  <div class="form-steps">');
+    steps.forEach(function (step, i) {
+      var title = step.title || (i + 1) + '단계';
+      out.push('  <section class="form-step' + (i === 0 ? ' active' : '') + '" data-step="' + i +
+        '" data-title="' + escapeHtml(title) + '" aria-label="' + escapeHtml(title) + '">');
+      pushRows(out, step.rows);
+      out.push('  </section>');
     });
+    out.push('  </div>');
+
+    /* 이전/다음 네비 — 제출 버튼은 사용자가 마지막 스텝에 배치 */
+    out.push('  <div class="step-nav">');
+    out.push('    <button type="button" class="form-btn step-prev" hidden>← 이전</button>');
+    out.push('    <button type="button" class="form-btn step-next">다음 →</button>');
+    out.push('  </div>');
+
     out.push('</form>');
     return out.join('\n');
   }
@@ -1014,6 +1077,152 @@
       ]);
     }
 
+    /* ── 멀티 스텝 (스텝 2개 이상일 때만 생성) ── */
+    if (isMultiStep(state)) {
+      css = css.concat([
+        '',
+        '/* 멀티 스텝: 슬라이드 전환 */',
+        '.form-steps { overflow: hidden; }',
+        '.form-step { display: none; }',
+        '.form-step.active { display: block; }',
+        '.form-step.step-fwd { animation: step-in-fwd .28s ease; }',
+        '.form-step.step-back { animation: step-in-back .28s ease; }',
+        '',
+        '@keyframes step-in-fwd {',
+        '  from { opacity: 0; transform: translateX(32px); }',
+        '  to   { opacity: 1; transform: none; }',
+        '}',
+        '',
+        '@keyframes step-in-back {',
+        '  from { opacity: 0; transform: translateX(-32px); }',
+        '  to   { opacity: 1; transform: none; }',
+        '}',
+        '',
+        '@media (prefers-reduced-motion: reduce) {',
+        '  .form-step.step-fwd, .form-step.step-back { animation: none; }',
+        '  .step-progress-fill { transition: none; }',
+        '}',
+        '',
+        '/* 이전/다음 네비 — 이전이 숨어도 다음은 오른쪽 고정 */',
+        '.step-nav {',
+        '  display: flex;',
+        '  gap: 12px;',
+        '  margin-top: 8px;',
+        '}',
+        '',
+        '.step-nav .step-next { margin-left: auto; }',
+        '.step-nav [hidden] { display: none; }',
+        '',
+        '.step-nav .step-prev {',
+        '  background: #e5e7eb;',
+        '  color: #374151;',
+        '}',
+        '',
+        '.step-nav .step-prev:hover { background: #d8dce4; }',
+        '',
+        '/* 인디케이터 ①: 번호 원형 + 제목 */',
+        '.step-indicator {',
+        '  display: flex;',
+        '  list-style: none;',
+        '  margin: 0 0 28px;',
+        '  padding: 0;',
+        '}',
+        '',
+        '.step-indicator li {',
+        '  flex: 1;',
+        '  display: flex;',
+        '  flex-direction: column;',
+        '  align-items: center;',
+        '  gap: 6px;',
+        '  position: relative;',
+        '  color: #9ca3af;',
+        '  font-size: 13px;',
+        '  text-align: center;',
+        '}',
+        '',
+        '/* 원과 원을 잇는 연결선 */',
+        '.step-indicator li::before {',
+        '  content: "";',
+        '  position: absolute;',
+        '  top: 14px;',
+        '  left: -50%;',
+        '  width: 100%;',
+        '  height: 2px;',
+        '  background: #e5e7eb;',
+        '}',
+        '',
+        '.step-indicator li:first-child::before { display: none; }',
+        '',
+        '.step-indicator .step-num {',
+        '  display: flex;',
+        '  align-items: center;',
+        '  justify-content: center;',
+        '  width: 28px;',
+        '  height: 28px;',
+        '  border-radius: 50%;',
+        '  background: #e5e7eb;',
+        '  color: #6b7280;',
+        '  font-size: 13px;',
+        '  font-weight: 600;',
+        '  position: relative;',
+        '  z-index: 1;',
+        '  transition: background .2s, color .2s;',
+        '}',
+        '',
+        '.step-indicator li.active { color: #1f2937; font-weight: 600; }',
+        '.step-indicator li.active .step-num { background: #4f6ef7; color: #fff; }',
+        '.step-indicator li.active::before, .step-indicator li.done::before { background: #4f6ef7; }',
+        '',
+        '/* 완료 스텝: 번호 대신 체크 표시 */',
+        '.step-indicator li.done .step-num { background: #4f6ef7; color: #fff; font-size: 0; }',
+        '.step-indicator li.done .step-num::before { content: "✓"; font-size: 14px; }',
+        '',
+        '/* 인디케이터 ②: 진행률 바 */',
+        '.step-progress { margin-bottom: 28px; }',
+        '',
+        '.step-progress-track {',
+        '  height: 8px;',
+        '  border-radius: 999px;',
+        '  background: #e5e7eb;',
+        '  overflow: hidden;',
+        '}',
+        '',
+        '.step-progress-fill {',
+        '  height: 100%;',
+        '  border-radius: 999px;',
+        '  background: #4f6ef7;',
+        '  transition: width .25s ease;',
+        '}',
+        '',
+        '.step-progress-text {',
+        '  margin: 8px 0 0;',
+        '  font-size: 13px;',
+        '  color: #6b7280;',
+        '  text-align: right;',
+        '}'
+      ]);
+
+      if (style.theme === 'dark') {
+        css = css.concat([
+          '',
+          '/* 멀티 스텝 다크 */',
+          '.generated-form .step-nav .step-prev { background: #3a4160; color: #dbe1f0; }',
+          '.generated-form .step-nav .step-prev:hover { background: #454d70; }',
+          '.generated-form .step-indicator li { color: #98a2b8; }',
+          '.generated-form .step-indicator li::before { background: #3a4160; }',
+          '.generated-form .step-indicator .step-num { background: #3a4160; color: #b7c0d1; }',
+          '.generated-form .step-indicator li.active { color: #e5e9f5; }',
+          '.generated-form .step-indicator li.active .step-num,',
+          '.generated-form .step-indicator li.done .step-num { background: #6f86ff; color: #131832; }',
+          '.generated-form .step-indicator li.active::before,',
+          '.generated-form .step-indicator li.done::before { background: #6f86ff; }',
+          '.generated-form .step-progress-track { background: #3a4160; }',
+          '.generated-form .step-progress-fill { background: #6f86ff; }',
+          '.generated-form .step-progress-text { color: #98a2b8; }'
+        ]);
+      }
+    }
+
     return css.join('\n');
   }
 
@@ -1021,10 +1230,12 @@
    * 기본 제출 핸들러 + 폼에 포함된 컴포넌트에 따라 조건부 블록 추가 */
   /* required 체크박스 그룹 존재 여부 (그룹 검증 JS 조건부 생성용) */
   function hasRequiredCheckboxGroup(state) {
-    return state.rows.some(function (row) {
-      return row.cols.some(function (col) {
-        return col.elements.some(function (el) {
-          return el.type === 'checkbox-group' && el.props.required;
+    return getSteps(state).some(function (step) {
+      return step.rows.some(function (row) {
+        return row.cols.some(function (col) {
+          return col.elements.some(function (el) {
+            return el.type === 'checkbox-group' && el.props.required;
+          });
         });
       });
     });
@@ -1197,6 +1408,87 @@
         '      }',
         '    });',
         '  });',
+        '});'
+      ]);
+    }
+
+    if (state && isMultiStep(state)) {
+      js = js.concat([
+        '',
+        '// ── 멀티 스텝 이동 (슬라이드 전환 + 스텝별 검증 + 인디케이터 동기화) ──',
+        'var stepEls = Array.prototype.slice.call(form.querySelectorAll(".form-step"));',
+        'var stepPrev = form.querySelector(".step-prev");',
+        'var stepNext = form.querySelector(".step-next");',
+        'var currentStep = 0;',
+        '',
+        '// 현재 스텝 안의 필드만 검증해 인라인 에러 표시 (submit 검증과 동일 규칙)',
+        'function validateStep(i) {',
+        '  var scope = stepEls[i];',
+        '  scope.querySelectorAll(".form-error").forEach(function (n) { n.remove(); });',
+        '  scope.querySelectorAll("[aria-invalid]").forEach(function (n) { n.removeAttribute("aria-invalid"); });',
+        '  var firstInvalid = null;',
+        '  scope.querySelectorAll("input, select, textarea").forEach(function (field) {',
+        '    if (field.validity.valid) return;',
+        '    field.setAttribute("aria-invalid", "true");',
+        '    var msg = document.createElement("p");',
+        '    msg.className = "form-error";',
+        '    msg.textContent = fieldErrorMessage(field);',
+        '    (field.closest(".form-field") || form).appendChild(msg);',
+        '    if (!firstInvalid) firstInvalid = field;',
+        '  });',
+        '  if (firstInvalid) firstInvalid.focus();',
+        '  return !firstInvalid;',
+        '}',
+        '',
+        'function updateStepIndicator() {',
+        '  form.querySelectorAll(".step-indicator li").forEach(function (li, i) {',
+        '    li.classList.toggle("active", i === currentStep);',
+        '    li.classList.toggle("done", i < currentStep);',
+        '    if (i === currentStep) li.setAttribute("aria-current", "step");',
+        '    else li.removeAttribute("aria-current");',
+        '  });',
+        '  var fill = form.querySelector(".step-progress-fill");',
+        '  if (fill) fill.style.width = (((currentStep + 1) / stepEls.length) * 100) + "%";',
+        '  var text = form.querySelector(".step-progress-text");',
+        '  if (text) {',
+        '    text.textContent = (currentStep + 1) + " / " + stepEls.length + " 단계 — " +',
+        '      (stepEls[currentStep].getAttribute("data-title") || "");',
+        '  }',
+        '}',
+        '',
+        'function goToStep(i) {',
+        '  if (i < 0 || i >= stepEls.length || i === currentStep) return;',
+        '  var dir = i > currentStep ? "step-fwd" : "step-back";',
+        '  stepEls[currentStep].classList.remove("active", "step-fwd", "step-back");',
+        '  currentStep = i;',
+        '  var el = stepEls[i];',
+        '  el.classList.remove("step-fwd", "step-back");',
+        '  void el.offsetWidth; // 연속 이동 시 슬라이드 애니메이션 재시작',
+        '  el.classList.add("active", dir);',
+        '  stepPrev.hidden = currentStep === 0;',
+        '  stepNext.hidden = currentStep === stepEls.length - 1;',
+        '  updateStepIndicator();',
+        '  var first = el.querySelector("input, select, textarea");',
+        '  if (first) first.focus();',
+        '}',
+        '',
+        '// 다음: 현재 스텝을 통과해야 이동 / 이전: 검증 없이 되돌아감 (입력값은 유지)',
+        'stepNext.addEventListener("click", function () {',
+        '  if (!validateStep(currentStep)) return;',
+        '  goToStep(currentStep + 1);',
+        '});',
+        'stepPrev.addEventListener("click", function () { goToStep(currentStep - 1); });',
+        '',
+        '// submit 검증이 다른 스텝의 오류를 찾으면 해당 스텝으로 점프해 보여준다',
+        '// (앞의 submit 리스너가 aria-invalid 를 먼저 표시한 뒤 실행된다)',
+        'form.addEventListener("submit", function () {',
+        '  var invalid = form.querySelector("[aria-invalid]");',
+        '  if (!invalid) return;',
+        '  var stepIdx = stepEls.indexOf(invalid.closest(".form-step"));',
+        '  if (stepIdx > -1 && stepIdx !== currentStep) {',
+        '    goToStep(stepIdx);',
+        '    invalid.focus();',
+        '  }',
         '});'
       ]);
     }

@@ -35,7 +35,11 @@
   }
 
   function defaultFormSettings() {
-    return { action: '', method: '', maxWidth: '', gap: '' };
+    return { action: '', method: '', maxWidth: '', gap: '', stepIndicator: 'steps' };
+  }
+
+  function makeStep(title) {
+    return { id: uid(), title: title, rows: [] };
   }
 
   function makeRow(widths) {
@@ -79,8 +83,12 @@
     var r4 = makeRow(['1']);
     r4.cols[0].elements.push(submit);
 
+    var step = makeStep('1단계');
+    step.rows = [r1, r2, r3, r4];
+
     return {
-      rows: [r1, r2, r3, r4],
+      steps: [step],
+      activeStep: 0,
       selectedId: null,
       style: defaultStyle(),
       formSettings: defaultFormSettings()
@@ -88,6 +96,18 @@
   }
 
   var state = initialState();
+
+  /* ── 스텝 접근자 ──
+   * 편집 로직은 항상 "활성 스텝의 rows"만 다룬다 (코드 생성은 전 스텝 순회) */
+  function clampActiveStep() {
+    if (typeof state.activeStep !== 'number' || state.activeStep < 0) state.activeStep = 0;
+    if (state.activeStep >= state.steps.length) state.activeStep = state.steps.length - 1;
+  }
+
+  function activeRows() {
+    clampActiveStep();
+    return state.steps[state.activeStep].rows;
+  }
 
   /* ── 실행취소 / 다시실행 ───────────────────────── */
   var undoStack = [];
@@ -119,6 +139,7 @@
     pendingSnapshot = null;
     redoStack.push(clone(state));
     state = undoStack.pop();
+    clampActiveStep();
     render();
     renderProps();
     updateHistoryButtons();
@@ -129,6 +150,7 @@
     pendingSnapshot = null;
     undoStack.push(clone(state));
     state = redoStack.pop();
+    clampActiveStep();
     render();
     renderProps();
     updateHistoryButtons();
@@ -170,20 +192,35 @@
   function restoreFromStorage() {
     var saved = null;
     try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) { return false; }
-    if (!saved || !saved.state || !Array.isArray(saved.state.rows)) return false;
+    if (!saved || !saved.state) return false;
+    if (!Array.isArray(saved.state.steps) && !Array.isArray(saved.state.rows)) return false;
     state = saved.state;
+    uidCounter = Math.max(uidCounter, saved.uid || 0);
+    /* 멀티 스텝 이전 버전(최상위 rows) → 1스텝 구조로 승격 */
+    if (!Array.isArray(state.steps)) {
+      state.steps = [{ id: uid(), title: '1단계', rows: state.rows }];
+      delete state.rows;
+    }
+    /* 스텝 항목 방어: rows 없는 스텝 제거, 제목 기본값 보강 */
+    state.steps = state.steps.filter(function (st) { return st && Array.isArray(st.rows); });
+    if (!state.steps.length) state.steps = [makeStep('1단계')];
+    state.steps.forEach(function (st, i) {
+      if (typeof st.title !== 'string' || !st.title.trim()) st.title = (i + 1) + '단계';
+      if (st.id == null) st.id = uid();
+    });
+    clampActiveStep();
     /* 이후 버전에서 스키마가 늘어나도 기본값과 병합해 방어 */
     state.style = Object.assign(defaultStyle(), state.style || {});
     state.formSettings = Object.assign(defaultFormSettings(), state.formSettings || {});
     if (!('selectedId' in state)) state.selectedId = null;
-    uidCounter = Math.max(uidCounter, saved.uid || 0);
     return true;
   }
 
-  /* ── 상태 탐색 헬퍼 ────────────────────────────── */
+  /* ── 상태 탐색 헬퍼 (활성 스텝 안에서만 탐색) ────── */
   function findElement(id) {
-    for (var ri = 0; ri < state.rows.length; ri++) {
-      var row = state.rows[ri];
+    var rows = activeRows();
+    for (var ri = 0; ri < rows.length; ri++) {
+      var row = rows[ri];
       for (var ci = 0; ci < row.cols.length; ci++) {
         var col = row.cols[ci];
         for (var ei = 0; ei < col.elements.length; ei++) {
@@ -197,8 +234,9 @@
   }
 
   function findRowIndex(id) {
-    for (var i = 0; i < state.rows.length; i++) {
-      if (state.rows[i].id === id) return i;
+    var rows = activeRows();
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].id === id) return i;
     }
     return -1;
   }
@@ -224,9 +262,11 @@
   function render() {
     applyGeneratedCSS();
     saveToStorage();
+    renderStepBar();
     canvasEl.innerHTML = '';
 
-    if (!state.rows.length) {
+    var rows = activeRows();
+    if (!rows.length) {
       var empty = document.createElement('div');
       empty.className = 'canvas-empty';
       empty.innerHTML = '아래 <b>＋ 행 추가</b> 버튼으로 시작하세요';
@@ -234,9 +274,94 @@
       return;
     }
 
-    state.rows.forEach(function (row, i) {
-      canvasEl.appendChild(renderRow(row, i, state.rows.length));
+    rows.forEach(function (row, i) {
+      canvasEl.appendChild(renderRow(row, i, rows.length));
     });
+  }
+
+  /* ── 스텝 탭바 (캔버스 상단) ──
+   * DnD 가 #canvas 직계 자식이 .row 라는 전제를 쓰므로 캔버스 밖에 둔다 */
+  var stepBarEl = null;
+
+  function renderStepBar() {
+    if (!stepBarEl) return;
+    var html = state.steps.map(function (st, i) {
+      var active = i === state.activeStep;
+      return '<button type="button" class="step-tab' + (active ? ' active' : '') + '"' +
+        ' data-idx="' + i + '"' + (active ? ' aria-current="true"' : '') +
+        ' title="' + esc(st.title) + ' 편집">' +
+        '<span class="step-tab-num">' + (i + 1) + '</span>' + esc(st.title) + '</button>';
+    }).join('');
+    html += '<button type="button" class="step-add" title="새 스텝 추가">＋ 스텝</button>';
+    stepBarEl.innerHTML = html;
+  }
+
+  function initStepBar() {
+    stepBarEl = document.createElement('div');
+    stepBarEl.className = 'step-bar';
+    stepBarEl.id = 'step-bar';
+    stepBarEl.setAttribute('role', 'tablist');
+    stepBarEl.setAttribute('aria-label', '폼 스텝');
+    canvasEl.parentNode.insertBefore(stepBarEl, canvasEl);
+
+    stepBarEl.addEventListener('click', function (e) {
+      if (previewing) return;
+      var add = e.target.closest('.step-add');
+      if (add) { addStep(); return; }
+      var tab = e.target.closest('.step-tab');
+      if (tab) setActiveStep(Number(tab.dataset.idx));
+    });
+  }
+
+  /* ── 스텝 조작 ──
+   * 전환은 뷰 동작이라 히스토리에 남기지 않고, 구조 변경(추가/삭제/이동/이름)만 기록 */
+  function setActiveStep(i) {
+    if (i === state.activeStep || i < 0 || i >= state.steps.length) return;
+    state.activeStep = i;
+    state.selectedId = null; /* 선택 요소는 이전 스텝 소속 — 패널을 폼 설정으로 되돌림 */
+    render();
+    renderProps();
+  }
+
+  function addStep() {
+    pushHistory();
+    state.steps.push(makeStep(state.steps.length + 1 + '단계'));
+    state.activeStep = state.steps.length - 1;
+    state.selectedId = null;
+    render();
+    renderProps();
+    toast('스텝이 추가되었습니다 — 이름은 우측 스텝 관리에서 변경하세요');
+  }
+
+  function deleteStep(i) {
+    if (state.steps.length <= 1) return;
+    var hasContent = state.steps[i].rows.some(function (row) {
+      return row.cols.some(function (col) { return col.elements.length > 0; });
+    });
+    if (hasContent &&
+        !confirm('"' + state.steps[i].title + '" 스텝과 그 안의 요소가 모두 삭제됩니다. 계속할까요?')) {
+      return;
+    }
+    pushHistory();
+    state.steps.splice(i, 1);
+    clampActiveStep();
+    state.selectedId = null;
+    render();
+    renderProps();
+    toast('스텝이 삭제되었습니다 — 실행취소: Ctrl+Z');
+  }
+
+  function moveStep(i, dir) {
+    var to = i + dir;
+    if (to < 0 || to >= state.steps.length) return;
+    pushHistory();
+    var moved = state.steps.splice(i, 1)[0];
+    state.steps.splice(to, 0, moved);
+    /* 활성 스텝이 이동에 휘말리면 따라간다 */
+    if (state.activeStep === i) state.activeStep = to;
+    else if (state.activeStep === to) state.activeStep = i;
+    render();
+    renderProps();
   }
 
   function renderRow(row, index, total) {
@@ -340,14 +465,15 @@
     pushHistory();
     var newEl = makeElement(type);
     var loc = state.selectedId != null ? findElement(state.selectedId) : null;
+    var rows = activeRows();
     if (loc) {
       loc.col.elements.splice(loc.ei + 1, 0, newEl);
-    } else if (state.rows.length) {
-      state.rows[state.rows.length - 1].cols[0].elements.push(newEl);
+    } else if (rows.length) {
+      rows[rows.length - 1].cols[0].elements.push(newEl);
     } else {
       var newRow = makeRow(['1']);
       newRow.cols[0].elements.push(newEl);
-      state.rows.push(newRow);
+      rows.push(newRow);
     }
     state.selectedId = newEl.id;
     render();
@@ -468,7 +594,7 @@
       pushHistory();
       var newEl = makeElement(dragData.type);
       newRow.cols[0].elements.push(newEl);
-      state.rows.splice(insertIdx, 0, newRow);
+      activeRows().splice(insertIdx, 0, newRow);
       state.selectedId = newEl.id;
       render();
       renderProps();
@@ -478,7 +604,7 @@
       pushHistory();
       loc.col.elements.splice(loc.ei, 1);
       newRow.cols[0].elements.push(loc.el);
-      state.rows.splice(insertIdx, 0, newRow);
+      activeRows().splice(insertIdx, 0, newRow);
       render();
     }
   }
@@ -600,8 +726,9 @@
               /* 결과 순서가 동일한 제자리 드랍이면 dead undo 스냅샷 방지 */
               if (insertAt !== fromIdx) {
                 pushHistory();
-                var moved = state.rows.splice(fromIdx, 1)[0];
-                state.rows.splice(insertAt, 0, moved);
+                var rows = activeRows();
+                var moved = rows.splice(fromIdx, 1)[0];
+                rows.splice(insertAt, 0, moved);
                 render();
               }
             }
@@ -622,7 +749,7 @@
       var rowIdx = findRowIndex(Number(colBody.dataset.rowId));
       if (rowIdx < 0) { endDrag(); return; }
       var targetCol = null;
-      state.rows[rowIdx].cols.forEach(function (c) {
+      activeRows()[rowIdx].cols.forEach(function (c) {
         if (c.id === Number(colBody.dataset.colId)) targetCol = c;
       });
       if (!targetCol) { endDrag(); return; }
@@ -687,7 +814,7 @@
         var idx = findRowIndex(Number(rowEl.dataset.id));
         if (idx > -1) {
           pushHistory();
-          var removed = state.rows.splice(idx, 1)[0];
+          var removed = activeRows().splice(idx, 1)[0];
           if (removed.cols.some(function (c) {
             return c.elements.some(function (el) { return el.id === state.selectedId; });
           })) {
@@ -760,13 +887,16 @@
     toast('요소가 삭제되었습니다 — 실행취소: Ctrl+Z');
   }
 
-  /* 폼 전체에서 유일한 name 을 만들 때까지 _copy, _copy2… 접미사 부여 */
+  /* 폼 전체에서 유일한 name 을 만들 때까지 _copy, _copy2… 접미사 부여
+   * (생성 폼은 모든 스텝이 한 <form> 으로 합쳐지므로 전 스텝을 훑는다) */
   function uniqueFieldName(base) {
     var used = {};
-    state.rows.forEach(function (row) {
-      row.cols.forEach(function (col) {
-        col.elements.forEach(function (el) {
-          if (el.props.name) used[el.props.name] = true;
+    state.steps.forEach(function (step) {
+      step.rows.forEach(function (row) {
+        row.cols.forEach(function (col) {
+          col.elements.forEach(function (el) {
+            if (el.props.name) used[el.props.name] = true;
+          });
         });
       });
     });
@@ -780,11 +910,12 @@
   function moveRow(id, dir) {
     var idx = findRowIndex(id);
     if (idx < 0) return;
+    var rows = activeRows();
     var to = idx + dir;
-    if (to < 0 || to >= state.rows.length) return;
+    if (to < 0 || to >= rows.length) return;
     pushHistory();
-    var moved = state.rows.splice(idx, 1)[0];
-    state.rows.splice(to, 0, moved);
+    var moved = rows.splice(idx, 1)[0];
+    rows.splice(to, 0, moved);
     render();
   }
 
@@ -795,7 +926,8 @@
     var idx = findRowIndex(id);
     if (idx < 0) return;
     pushHistory();
-    var copy = clone(state.rows[idx]);
+    var rows = activeRows();
+    var copy = clone(rows[idx]);
     copy.id = uid();
     var copiedEls = [];
     copy.cols.forEach(function (col) {
@@ -805,7 +937,7 @@
         copiedEls.push(el);
       });
     });
-    state.rows.splice(idx + 1, 0, copy);
+    rows.splice(idx + 1, 0, copy);
     copiedEls.forEach(function (el) {
       /* name 그대로 복사하면 라디오 그룹 병합 등 충돌 → 요소 복제와 동일 규칙 */
       if (el.props.name && el.props.name.trim()) {
@@ -907,6 +1039,76 @@
     propsBody.innerHTML =
       '<div class="props-type">⚙ 폼 전체 설정</div>' +
       '<p class="props-hint">캔버스에서 요소를 선택하면<br>해당 요소의 속성이 표시됩니다</p>';
+
+    /* ── 스텝 관리 ── */
+    var stepSep = document.createElement('div');
+    stepSep.className = 'props-sep';
+    stepSep.textContent = '스텝 관리';
+    propsBody.appendChild(stepSep);
+
+    var stepList = document.createElement('div');
+    stepList.className = 'options-list';
+    state.steps.forEach(function (step, i) {
+      var rowEl = document.createElement('div');
+      rowEl.className = 'option-row' + (i === state.activeStep ? ' step-row-active' : '');
+
+      var titleInput = document.createElement('input');
+      titleInput.type = 'text';
+      titleInput.value = step.title;
+      titleInput.placeholder = (i + 1) + '단계';
+      titleInput.setAttribute('aria-label', (i + 1) + '번째 스텝 이름');
+      titleInput.addEventListener('focus', beginTextEdit);
+      titleInput.addEventListener('input', function () {
+        commitTextEdit();
+        step.title = titleInput.value;
+        saveToStorage();
+        renderStepBar(); /* 전체 render() 는 캔버스 재구축이라 탭바만 갱신 */
+      });
+
+      /* 스텝 순서 이동 — makeMoveBtn 은 배열 직접 조작이라 activeStep 보정이 필요해 별도 구현 */
+      function stepMoveBtn(dir) {
+        var btn = document.createElement('button');
+        btn.className = 'option-move';
+        btn.textContent = dir < 0 ? '↑' : '↓';
+        btn.title = dir < 0 ? '스텝 위로 이동' : '스텝 아래로 이동';
+        btn.disabled = dir < 0 ? i === 0 : i === state.steps.length - 1;
+        btn.addEventListener('click', function () { moveStep(i, dir); });
+        return btn;
+      }
+
+      var delBtn = document.createElement('button');
+      delBtn.className = 'option-del';
+      delBtn.textContent = '✕';
+      delBtn.title = '스텝 삭제';
+      delBtn.disabled = state.steps.length <= 1;
+      delBtn.addEventListener('click', function () { deleteStep(i); });
+
+      rowEl.appendChild(titleInput);
+      rowEl.appendChild(stepMoveBtn(-1));
+      rowEl.appendChild(stepMoveBtn(1));
+      rowEl.appendChild(delBtn);
+      stepList.appendChild(rowEl);
+    });
+
+    var stepAddBtn = document.createElement('button');
+    stepAddBtn.className = 'option-add';
+    stepAddBtn.textContent = '＋ 스텝 추가';
+    stepAddBtn.addEventListener('click', addStep);
+    stepList.appendChild(stepAddBtn);
+    propsBody.appendChild(stepList);
+
+    /* 인디케이터 스타일 — 스텝이 2개 이상일 때 생성 폼에 표시됨 */
+    if (state.steps.length > 1) {
+      settingField('스텝 인디케이터', settingSelect('stepIndicator', [
+        { value: 'steps', label: '번호 원형 + 제목' },
+        { value: 'bar',   label: '진행률 바' }
+      ]));
+    } else {
+      var stepHint = document.createElement('p');
+      stepHint.className = 'props-hint';
+      stepHint.innerHTML = '스텝이 2개 이상이면 생성 폼이<br>단계별 슬라이드 폼으로 바뀝니다';
+      propsBody.appendChild(stepHint);
+    }
 
     /* ── 폼 설정 (action/method/maxWidth/gap) ── */
     var setSep = document.createElement('div');
@@ -1289,7 +1491,7 @@
     var idx = findRowIndex(rowId);
     if (idx < 0) return;
     pushHistory();
-    var row = state.rows[idx];
+    var row = activeRows()[idx];
     var newCols = widths.map(function (w) {
       return { id: uid(), width: w, elements: [] };
     });
@@ -1332,7 +1534,7 @@
         rowModalTargetId = null;
       } else {
         pushHistory();
-        state.rows.push(makeRow(widths));
+        activeRows().push(makeRow(widths));
         render();
       }
       closeModal('row-modal');
@@ -1602,8 +1804,11 @@
     document.getElementById('btn-reset').addEventListener('click', function () {
       if (!confirm('폼 전체를 초기화할까요? (실행취소로 되돌릴 수 있습니다)')) return;
       pushHistory();
+      var firstStep = makeStep('1단계');
+      firstStep.rows = [makeRow(['1'])];
       state = {
-        rows: [makeRow(['1'])],
+        steps: [firstStep],
+        activeStep: 0,
         selectedId: null,
         style: defaultStyle(),
         formSettings: defaultFormSettings()
@@ -1654,6 +1859,7 @@
     var restored = restoreFromStorage();
 
     /* 생성 폼 CSS 주입은 render() 안의 applyGeneratedCSS() 가 담당 */
+    initStepBar();
     initPalette();
     initCanvasDnD();
     initCanvasClicks();

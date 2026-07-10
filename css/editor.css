@@ -261,6 +261,86 @@ html, body {
   background: var(--accent-soft);
 }
 
+/* ── 스텝 탭바 (캔버스 상단, 편집 대상 스텝 전환) ── */
+.step-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 860px;
+  margin: 0 auto 14px;
+}
+
+.step-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+
+.step-tab-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.step-tab:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.step-tab.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.step-tab.active .step-tab-num {
+  background: var(--accent);
+  color: #fff;
+}
+
+.step-add {
+  padding: 7px 12px;
+  border: 1px dashed #c7cdd8;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+
+.step-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* 속성 패널 스텝 목록에서 현재 편집 중인 스텝 강조 */
+.option-row.step-row-active input {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 /* ── 행 ───────────────────────────────────────── */
 .row {
   position: relative;
@@ -970,6 +1050,7 @@ html, body {
 .preview-pane[data-viewport="tablet"] .preview-stage iframe { width: 768px; }
 
 .app.previewing .canvas,
+.app.previewing .step-bar,
 .app.previewing .add-row-btn { display: none; }
 
 .app.previewing .palette,
