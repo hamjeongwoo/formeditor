@@ -206,7 +206,8 @@
         var groupReq = (el.type === 'radio-group' && p.required) ? ' required' : '';
         /* 체크박스 그룹 필수: 생성 JS 의 setCustomValidity 검증 대상 마커 */
         var reqMark = (el.type === 'checkbox-group' && p.required) ? ' data-required' : '';
-        lines.push(pad + '<fieldset' + rootAttrs(el, 'form-field form-group') + reqMark + describedBy(el) + '>');
+        var grpCls = 'form-field form-group' + (p.inline ? ' form-group-inline' : '');
+        lines.push(pad + '<fieldset' + rootAttrs(el, grpCls) + reqMark + describedBy(el) + '>');
         lines.push(pad + '  <legend>' + escapeHtml(p.label) +
                    (p.required ? ' <span class="req">*</span>' : '') + '</legend>');
         (p.options || []).forEach(function (opt, i) {
@@ -290,6 +291,71 @@
         break;
       }
 
+      case 'datagrid': {
+        /* rowControls: 선택 체크박스 열 + 추가/삭제 버튼을 함께 표시할지 (기본 표시) */
+        var controls = p.rowControls !== false;
+        var cols = (p.columns || []).filter(function (c) { return c && c.key; });
+        /* 컨트롤 끄면 행 선택용 체크박스 열도 제거 (체크박스+버튼을 한 묶음으로) */
+        if (!controls) cols = cols.filter(function (c) { return c.type !== 'checkbox'; });
+        if (!cols.length) cols = [{ key: 'col1', label: '항목', type: 'text' }];
+        var base = fieldName(el);
+        var initN = parseInt(p.initialRows, 10); if (isNaN(initN) || initN < 0) initN = 1;
+        var minN = parseInt(p.minRows, 10); if (isNaN(minN) || minN < 0) minN = 0;
+        var addLabel = p.addLabel != null && p.addLabel !== '' ? p.addLabel : '＋ 추가';
+        var delLabel = p.deleteLabel != null && p.deleteLabel !== '' ? p.deleteLabel : '− 삭제';
+        var emptyText = p.emptyText != null && p.emptyText !== '' ? p.emptyText : '등록된 행이 없습니다.';
+
+        /* 한 셀 HTML — idxToken 은 초기 행이면 숫자, 템플릿이면 치환 토큰 */
+        function dgCell(col, idxToken) {
+          if (col.type === 'checkbox') {
+            return '<td class="dg-cell-select"><input type="checkbox" class="dg-row-select" aria-label="행 선택"></td>';
+          }
+          var nm = escapeHtml(base) + '[' + idxToken + '][' + escapeHtml(col.key) + ']';
+          if (col.type === 'select') {
+            var opts = (col.options || []).map(function (o) {
+              return '<option value="' + escapeHtml(o) + '">' + escapeHtml(o) + '</option>';
+            }).join('');
+            return '<td><select name="' + nm + '">' + opts + '</select></td>';
+          }
+          var t = (col.type === 'number' || col.type === 'date') ? col.type : 'text';
+          return '<td><input type="' + t + '" name="' + nm + '"></td>';
+        }
+        function dgRow(idxToken) {
+          return '<tr>' + cols.map(function (c) { return dgCell(c, idxToken); }).join('') + '</tr>';
+        }
+
+        lines.push(pad + '<div' + rootAttrs(el, 'form-datagrid') +
+                   ' data-name="' + escapeHtml(base) + '" data-min="' + minN + '">');
+        lines.push(pad + '  <table>');
+        lines.push(pad + '    <thead><tr>');
+        cols.forEach(function (col) {
+          if (col.type === 'checkbox') {
+            lines.push(pad + '      <th class="dg-th-select"><input type="checkbox" class="dg-check-all" aria-label="전체 선택"></th>');
+          } else {
+            lines.push(pad + '      <th>' + escapeHtml(col.label || '') + '</th>');
+          }
+        });
+        lines.push(pad + '    </tr></thead>');
+        lines.push(pad + '    <tbody>');
+        for (var dr = 0; dr < initN; dr++) {
+          lines.push(pad + '      ' + dgRow(dr));
+        }
+        lines.push(pad + '      <tr class="dg-empty"' + (initN > 0 ? ' hidden' : '') +
+                   '><td colspan="' + cols.length + '">' + escapeHtml(emptyText) + '</td></tr>');
+        lines.push(pad + '    </tbody>');
+        lines.push(pad + '  </table>');
+        /* 컨트롤 켜진 경우에만 행 템플릿 + 추가/삭제 버튼 (끄면 고정 표) */
+        if (controls) {
+          lines.push(pad + '  <template class="dg-row-template">' + dgRow('__DG_INDEX__') + '</template>');
+          lines.push(pad + '  <div class="dg-actions">');
+          lines.push(pad + '    <button type="button" class="dg-add">' + escapeHtml(addLabel) + '</button>');
+          lines.push(pad + '    <button type="button" class="dg-del">' + escapeHtml(delLabel) + '</button>');
+          lines.push(pad + '  </div>');
+        }
+        lines.push(pad + '</div>');
+        break;
+      }
+
       case 'image': {
         var imgW = parseInt(p.maxWidth, 10);
         var imgStyle = (!isNaN(imgW) && imgW > 0)
@@ -357,15 +423,32 @@
     return getSteps(state).length > 1;
   }
 
-  /* 상태(전 스텝)에 특정 타입의 요소가 존재하는지 */
-  function hasType(state, type) {
-    return getSteps(state).some(function (step) {
-      return step.rows.some(function (row) {
-        return row.cols.some(function (col) {
-          return col.elements.some(function (el) { return el.type === type; });
+  /* 행 배열 순회 — 그룹 노드(kind:'group')는 내부 rows 까지 재귀하고
+   * 콜백에는 항상 일반 행(cols 보유)만 전달한다. */
+  function eachRow(rows, cb) {
+    (rows || []).forEach(function (row) {
+      if (!row) return;
+      if (row.kind === 'group') eachRow(row.rows, cb);
+      else cb(row);
+    });
+  }
+
+  /* 상태 전체(전 스텝)의 모든 요소 순회 — 그룹 내부 포함 */
+  function eachElement(state, cb) {
+    getSteps(state).forEach(function (step) {
+      eachRow(step.rows, function (row) {
+        (row.cols || []).forEach(function (col) {
+          (col.elements || []).forEach(cb);
         });
       });
     });
+  }
+
+  /* 상태(전 스텝)에 특정 타입의 요소가 존재하는지 (그룹 내부 포함) */
+  function hasType(state, type) {
+    var found = false;
+    eachElement(state, function (el) { if (el.type === type) found = true; });
+    return found;
   }
 
   /* ── 상태 전체 → 폼 HTML ──────────────────────── */
@@ -380,7 +463,27 @@
 
     function pushRows(out, rows) {
       rows.forEach(function (row) {
-        out.push('  <div class="form-row">');
+        /* 섹션 그룹: 좌측 라벨 셀 + 내부 행 스택 (라벨이 stretch 로 병합 셀처럼 늘어남) */
+        if (row.kind === 'group') {
+          var lw = parseInt(row.labelWidth, 10);
+          var lwStyle = (!isNaN(lw) && lw > 0) ? ' style="--section-label-w: ' + lw + 'px"' : '';
+          var alignCls = row.labelAlign === 'top' ? ' section-label-top' : '';
+          var variantCls = row.variant === 'card' ? ' section-card' : '';
+          out.push('  <div class="form-section' + variantCls + '"' + lwStyle + '>');
+          out.push('    <div class="form-section-label' + alignCls + '">' + escapeHtml(row.label || '') + '</div>');
+          out.push('    <div class="form-section-body">');
+          pushRows(out, row.rows || []);
+          out.push('    </div>');
+          out.push('  </div>');
+          return;
+        }
+        out.push('  <div class="form-row' + (row.label != null ? ' has-row-label' : '') + '">');
+        /* 행 라벨(2단계 레이블) — 표 형태: 왼쪽 셀(3열) / 카드 형태: 콘텐츠 위 제목(2열) */
+        if (row.label != null) {
+          var rlw = parseInt(row.labelWidth, 10);
+          var rlwStyle = (!isNaN(rlw) && rlw > 0) ? ' style="--row-label-w: ' + rlw + 'px"' : '';
+          out.push('    <div class="form-row-label"' + rlwStyle + '>' + escapeHtml(row.label) + '</div>');
+        }
         row.cols.forEach(function (col) {
           out.push('    <div class="form-col" style="--w: ' + FE.fractionToPercent(col.width) + '">');
           col.elements.forEach(function (el) {
@@ -644,6 +747,10 @@
       '}',
       '',
       '.form-check input { accent-color: #4f6ef7; }',
+      '',
+      '/* 옵션 가로 배치 (체크박스/라디오 그룹) — legend 는 한 줄 차지, 항목은 가로로 흐르며 자동 줄바꿈 */',
+      '/* 명시도: 라벨 위-배치 규칙(.form-field > label...)을 이기도록 .form-group 클래스까지 명시 */',
+      '.form-group.form-group-inline .form-check { display: inline-flex; margin-right: 18px; }',
       '',
       '.form-help {',
       '  margin: 4px 0 0;',
@@ -963,6 +1070,143 @@
       '.form-image img { max-width: 100%; height: auto; border-radius: ' + th.taRadius + '; display: inline-block; }',
       '.form-html { margin-bottom: ' + fieldGap + '; }',
       '',
+      '/* 섹션 그룹 — 좌측 라벨이 우측 행 스택 높이만큼 stretch 되어 병합 셀처럼 */',
+      '.form-section {',
+      '  display: flex;',
+      '  align-items: stretch;',
+      '  border: 1px solid #e5e7eb;',
+      '  border-radius: ' + th.taRadius + ';',
+      '  margin-bottom: ' + fieldGap + ';',
+      '  overflow: hidden;',
+      '}',
+      '',
+      '.form-section-label {',
+      '  flex: 0 0 var(--section-label-w, 140px);',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: center;',
+      '  padding: 14px 12px;',
+      '  background: #f8fafc;',
+      '  border-right: 1px solid #e5e7eb;',
+      '  font-size: ' + sz.label + ';',
+      '  font-weight: 700;',
+      '  color: #374151;',
+      '  text-align: center;',
+      '  word-break: keep-all;',
+      '}',
+      '.form-section-label.section-label-top { align-items: flex-start; }',
+      '',
+      '.form-section-body { flex: 1 1 auto; min-width: 0; }',
+      '',
+      '/* 표 형태(기본): 내부 행이 셀처럼 가로 구분선으로 나뉜다 (행 라벨은 셀 안의 제목) */',
+      '.form-section-body > .form-row { margin: 0; padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }',
+      '.form-section-body > .form-row:last-child { border-bottom: none; }',
+      '.form-section-body > .form-row .form-field:last-child,',
+      '.form-section-body > .form-row .form-datagrid:last-child,',
+      '.form-section-body > .form-row .form-accordion:last-child { margin-bottom: 0; }',
+      '',
+      '/* 표 형태 + 행 라벨: [그룹 라벨 | 행 라벨 셀 | 콘텐츠] 3열 표 */',
+      '/* flex-wrap:nowrap 필수 — 없으면 콘텐츠 열이 다음 줄로 접힌다 */',
+      '.form-section:not(.section-card) .form-row.has-row-label {',
+      '  flex-wrap: nowrap;',
+      '  gap: 0;',
+      '  padding: 0;',
+      '  align-items: stretch;',
+      '}',
+      '.form-section:not(.section-card) .form-row.has-row-label > .form-row-label {',
+      '  flex: 0 0 var(--row-label-w, 110px);',
+      '  margin: 0;',
+      '  padding: 12px 14px;',
+      '  background: #f8fafc;',
+      '  border-right: 1px solid #e5e7eb;',
+      '}',
+      '.form-section:not(.section-card) .form-row.has-row-label > .form-col {',
+      '  flex: 1 1 auto;',
+      '  padding: 12px 14px;',
+      '}',
+      '',
+      '/* 카드 형태: 구분선 없이 여백으로 분리, 라벨 셀 경계 완화 */',
+      '.form-section.section-card { border-color: #e8ebf1; }',
+      '.section-card .form-section-label { border-right: none; background: transparent; }',
+      '.section-card .form-section-body { padding: 6px 4px; }',
+      '.section-card .form-section-body > .form-row { padding: 8px 12px; border-bottom: none; }',
+      '',
+      '@media (max-width: 640px) {',
+      '  .form-section { flex-direction: column; }',
+      '  .form-section-label {',
+      '    flex-basis: auto;',
+      '    justify-content: flex-start;',
+      '    border-right: none;',
+      '    border-bottom: 1px solid #e5e7eb;',
+      '  }',
+      '}',
+      '',
+      '/* 행 라벨 (2단계 레이블) — 기본은 콘텐츠 위 제목 (카드 형태·최상위 행) */',
+      '.form-row-label {',
+      '  flex: 0 0 100%;',
+      '  margin: 0 0 8px;',
+      '  font-size: ' + sz.label + ';',
+      '  font-weight: 700;',
+      '  color: #374151;',
+      '  word-break: keep-all;',
+      '}',
+      '',
+      '/* 반복 테이블 (데이터 그리드) */',
+      '.form-datagrid { margin-bottom: ' + fieldGap + '; }',
+      '.form-datagrid table {',
+      '  width: 100%;',
+      '  border-collapse: collapse;',
+      '  font-size: ' + sz.font + ';',
+      '}',
+      '.form-datagrid th, .form-datagrid td {',
+      '  border: 1px solid #e5e7eb;',
+      '  padding: 8px 10px;',
+      '  text-align: left;',
+      '}',
+      '.form-datagrid thead th {',
+      '  background: #f8fafc;',
+      '  font-size: 13px;',
+      '  font-weight: 600;',
+      '  color: #374151;',
+      '}',
+      '.form-datagrid .dg-th-select, .form-datagrid .dg-cell-select {',
+      '  width: 44px;',
+      '  text-align: center;',
+      '}',
+      '.form-datagrid td input, .form-datagrid td select {',
+      '  width: 100%;',
+      '  padding: 6px 8px;',
+      '  border: 1px solid #d1d5db;',
+      '  border-radius: ' + th.taRadius + ';',
+      '  font-size: ' + sz.font + ';',
+      '  font-family: inherit;',
+      '  box-sizing: border-box;',
+      '}',
+      '.form-datagrid td input[type="checkbox"] { width: auto; accent-color: #4f6ef7; }',
+      '.form-datagrid .dg-empty td { text-align: center; color: #9ca3af; padding: 18px; }',
+      '.form-datagrid .dg-actions {',
+      '  display: flex;',
+      '  gap: 8px;',
+      '  justify-content: flex-end;',
+      '  margin-top: 8px;',
+      '}',
+      '.form-datagrid .dg-add, .form-datagrid .dg-del {',
+      '  padding: 6px 14px;',
+      '  border: 1px solid #d1d5db;',
+      '  border-radius: 6px;',
+      '  background: #fff;',
+      '  color: #374151;',
+      '  font-size: 13px;',
+      '  font-family: inherit;',
+      '  cursor: pointer;',
+      '}',
+      '.form-datagrid .dg-add:hover { border-color: #4f6ef7; color: #3d59e0; }',
+      '.form-datagrid .dg-del:hover { border-color: #ef4444; color: #dc2626; }',
+      '@media (max-width: 640px) {',
+      '  .form-datagrid { overflow-x: auto; }',
+      '  .form-datagrid table { min-width: 460px; }',
+      '}',
+      '',
       '/* 검증 에러 표시 — :user-invalid 미지원 브라우저는 [aria-invalid] 가 폴백 */',
       '.form-field input:user-invalid,',
       '.form-field textarea:user-invalid,',
@@ -1037,6 +1281,18 @@
         '.generated-form ::placeholder { color: #8a94ad; }', /* 다크 배경 AA 대비 */
         '.generated-form .form-field input[type="color"] { background: #272e44; border-color: #3a4160; }',
         '.generated-form .form-switch input:focus-visible + .switch-track { outline-color: #8fa2ff; }',
+        '.generated-form .form-section { border-color: #3a4160; }',
+        '.generated-form .form-section-label { background: #272e44; border-color: #3a4160; color: #e5e9f5; }',
+        '.generated-form .form-section-body > .form-row { border-bottom-color: #3a4160; }',
+        '.generated-form .form-section:not(.section-card) .form-row.has-row-label > .form-row-label { background: #272e44; border-right-color: #3a4160; }',
+        '.generated-form .form-section.section-card { border-color: #343b52; }',
+        '.generated-form .section-card .form-section-label { background: transparent; border-right: none; }',
+        '.generated-form .form-row-label { color: #e5e9f5; }',
+        '.generated-form .form-datagrid th, .generated-form .form-datagrid td { border-color: #3a4160; }',
+        '.generated-form .form-datagrid thead th { background: #272e44; color: #e5e9f5; }',
+        '.generated-form .form-datagrid td input, .generated-form .form-datagrid td select { background: #272e44; border-color: #3a4160; color: #e5e9f5; }',
+        '.generated-form .form-datagrid .dg-empty td { color: #8a94ad; }',
+        '.generated-form .form-datagrid .dg-add, .generated-form .form-datagrid .dg-del { background: #272e44; border-color: #3a4160; color: #dbe1f0; }',
         '',
         '.generated-form .acc-item { background: #272e44; border-color: #3a4160; }',
         '.generated-form .acc-item summary { color: #e5e9f5; }',
@@ -1228,17 +1484,13 @@
 
   /* ── 생성 폼 전용 JS ───────────────────────────
    * 기본 제출 핸들러 + 폼에 포함된 컴포넌트에 따라 조건부 블록 추가 */
-  /* required 체크박스 그룹 존재 여부 (그룹 검증 JS 조건부 생성용) */
+  /* required 체크박스 그룹 존재 여부 (그룹 검증 JS 조건부 생성용, 섹션 그룹 내부 포함) */
   function hasRequiredCheckboxGroup(state) {
-    return getSteps(state).some(function (step) {
-      return step.rows.some(function (row) {
-        return row.cols.some(function (col) {
-          return col.elements.some(function (el) {
-            return el.type === 'checkbox-group' && el.props.required;
-          });
-        });
-      });
+    var found = false;
+    eachElement(state, function (el) {
+      if (el.type === 'checkbox-group' && el.props.required) found = true;
     });
+    return found;
   }
 
   function genJS(state) {
@@ -1408,6 +1660,71 @@
         '      }',
         '    });',
         '  });',
+        '});'
+      ]);
+    }
+
+    if (state && hasType(state, 'datagrid')) {
+      js = js.concat([
+        '',
+        '// 반복 테이블(데이터 그리드): 행 추가/삭제 + 빈 상태 + 인덱스 재부여',
+        'document.querySelectorAll(".form-datagrid").forEach(function (grid) {',
+        '  var tbody = grid.querySelector("tbody");',
+        '  var tmpl = grid.querySelector(".dg-row-template");',
+        '  var emptyRow = grid.querySelector(".dg-empty");',
+        '  var addBtn = grid.querySelector(".dg-add");',
+        '  var delBtn = grid.querySelector(".dg-del");',
+        '  var checkAll = grid.querySelector(".dg-check-all");',
+        '  var minRows = parseInt(grid.getAttribute("data-min"), 10) || 0;',
+        '',
+        '  function dataRows() {',
+        '    return Array.prototype.filter.call(tbody.children, function (tr) {',
+        '      return !tr.classList.contains("dg-empty");',
+        '    });',
+        '  }',
+        '  // name 의 첫 번째 [..] (행 인덱스)를 행 위치로 재작성 — 삭제 후 연번 유지',
+        '  function reindex() {',
+        '    dataRows().forEach(function (tr, i) {',
+        '      tr.querySelectorAll("[name]").forEach(function (f) {',
+        '        f.name = f.name.replace(/\\[[^\\]]*\\]/, "[" + i + "]");',
+        '      });',
+        '    });',
+        '  }',
+        '  function syncEmpty() {',
+        '    var has = dataRows().length > 0;',
+        '    if (emptyRow) emptyRow.hidden = has;',
+        '    if (checkAll) checkAll.disabled = !has;',
+        '  }',
+        '  function addRow() {',
+        '    if (!tmpl) return;',
+        '    tbody.insertBefore(tmpl.content.cloneNode(true), emptyRow || null);',
+        '    reindex();',
+        '    syncEmpty();',
+        '  }',
+        '  function delRows() {',
+        '    var rows = dataRows();',
+        '    var checked = rows.filter(function (tr) {',
+        '      var c = tr.querySelector(".dg-row-select");',
+        '      return c && c.checked;',
+        '    });',
+        '    var targets = checked.length ? checked : rows.slice(-1);',
+        '    targets.forEach(function (tr) {',
+        '      if (dataRows().length <= minRows) return;',
+        '      tr.remove();',
+        '    });',
+        '    if (checkAll) checkAll.checked = false;',
+        '    reindex();',
+        '    syncEmpty();',
+        '  }',
+        '  if (addBtn) addBtn.addEventListener("click", addRow);',
+        '  if (delBtn) delBtn.addEventListener("click", delRows);',
+        '  if (checkAll) checkAll.addEventListener("change", function () {',
+        '    dataRows().forEach(function (tr) {',
+        '      var c = tr.querySelector(".dg-row-select");',
+        '      if (c) c.checked = checkAll.checked;',
+        '    });',
+        '  });',
+        '  syncEmpty();',
         '});'
       ]);
     }

@@ -149,12 +149,13 @@
       name: '체크박스 그룹', icon: '☑', group: '선택',
       defaults: function () {
         return { label: '해당 항목 선택', name: '',
-                 options: ['옵션 1', '옵션 2'], required: false, helpText: '' };
+                 options: ['옵션 1', '옵션 2'], required: false, inline: false, helpText: '' };
       },
       schema: [
         { key: 'label', label: '그룹 제목 (legend)', kind: 'text' },
         F.name, F.options,
         { key: 'required', label: '필수 (최소 1개 선택)', kind: 'checkbox' },
+        { key: 'inline', label: '옵션 가로 배치', kind: 'checkbox' },
         F.helpText
       ]
     },
@@ -163,11 +164,13 @@
       name: '라디오 그룹', icon: '◉', group: '선택',
       defaults: function () {
         return { label: '하나를 선택', name: '',
-                 options: ['옵션 1', '옵션 2'], required: false, helpText: '' };
+                 options: ['옵션 1', '옵션 2'], required: false, inline: false, helpText: '' };
       },
       schema: [
         { key: 'label', label: '그룹 제목 (legend)', kind: 'text' },
-        F.name, F.options, F.required, F.helpText
+        F.name, F.options, F.required,
+        { key: 'inline', label: '옵션 가로 배치', kind: 'checkbox' },
+        F.helpText
       ]
     },
 
@@ -251,6 +254,41 @@
             { value: 'boxed',     label: '박스형' },
             { value: 'segment',   label: '세그먼트' }
           ] }
+      ]
+    },
+
+    datagrid: {
+      name: '반복 테이블', icon: '▦', group: '콘텐츠',
+      defaults: function () {
+        return {
+          name: '',
+          columns: [
+            { key: 'sel',  label: '선택',     type: 'checkbox' },
+            { key: 'col1', label: '항목',     type: 'text' },
+            { key: 'col2', label: '상세설명', type: 'text' }
+          ],
+          rowControls: true,
+          initialRows: '1',
+          minRows: '0',
+          addLabel: '＋ 추가',
+          deleteLabel: '− 삭제',
+          emptyText: '등록된 행이 없습니다.'
+        };
+      },
+      schema: [
+        { key: 'name', label: 'name 접두사', kind: 'text' },
+        { key: 'columns', label: '컬럼 정의', kind: 'columns' },
+        { key: 'rowControls', label: '행 추가/삭제 (선택 체크박스 + 버튼)', kind: 'checkbox' },
+        { key: 'initialRows', label: '초기 행 수', kind: 'select',
+          options: [
+            { value: '0', label: '0 (빈 상태로 시작)' }, { value: '1', label: '1' },
+            { value: '2', label: '2' }, { value: '3', label: '3' }
+          ] },
+        { key: 'minRows', label: '최소 유지 행 수', kind: 'select',
+          options: [ { value: '0', label: '0' }, { value: '1', label: '1' } ] },
+        { key: 'addLabel', label: '추가 버튼 텍스트', kind: 'text' },
+        { key: 'deleteLabel', label: '삭제 버튼 텍스트', kind: 'text' },
+        { key: 'emptyText', label: '빈 상태 문구', kind: 'text' }
       ]
     },
 
@@ -350,7 +388,7 @@
     'text', 'email', 'number', 'password', 'date', 'time', 'tel', 'url',
     'range', 'color', 'file',
     'textarea', 'select', 'checkbox-group', 'radio-group', 'switch', 'rating',
-    'accordion', 'tabs', 'image', 'spacer', 'html',
+    'accordion', 'tabs', 'datagrid', 'image', 'spacer', 'html',
     'button', 'heading', 'paragraph', 'divider'
   ];
 

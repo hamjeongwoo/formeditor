@@ -214,6 +214,60 @@ html, body {
   font-weight: 700;
 }
 
+/* ── 팔레트 카테고리 아코디언 ── */
+.palette-cat { margin-bottom: 2px; }
+
+.palette-cat-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 8px 4px;
+  border: none;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 700;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palette-cat-head:hover { color: var(--accent); }
+.palette-cat-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+.palette-cat-arrow {
+  font-size: 9px;
+  color: #b6bcc9;
+  transition: transform .15s;
+}
+.palette-cat.open .palette-cat-arrow { transform: rotate(90deg); }
+
+.palette-cat-name { flex: 1 1 auto; }
+
+.palette-cat-count {
+  font-size: 10px;
+  font-weight: 700;
+  color: #b6bcc9;
+  background: #f0f2f6;
+  border-radius: 999px;
+  padding: 1px 7px;
+  letter-spacing: 0;
+}
+
+.palette-cat:not(.open) .palette-cat-body { display: none; }
+.palette-cat[hidden] { display: none; }
+
+/* 검색 시 숨김 (클래스 규칙보다 우선) */
+.palette-item[hidden] { display: none; }
+
+/* 템플릿 항목: 컴포넌트와 구분되는 색 + 클릭(드래그 아님) */
+.palette-template { cursor: pointer; }
+.palette-template .palette-icon { background: #e8f6ee; color: #2f9e5e; }
+.palette-template:hover { border-color: #2f9e5e; box-shadow: 0 2px 8px rgba(47, 158, 94, .14); }
+
 /* ── 캔버스 ────────────────────────────────────── */
 .canvas-wrap {
   position: relative;
@@ -260,6 +314,173 @@ html, body {
   color: var(--accent);
   background: var(--accent-soft);
 }
+
+/* 행 추가 · 섹션 그룹 추가 버튼 나란히 배치 */
+.canvas-add-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  max-width: 860px;
+  margin: 14px auto 40px;
+}
+
+.canvas-add-actions .add-row-btn {
+  margin: 0;
+  width: auto;
+  flex: 1 1 0;
+}
+
+.add-group-btn:hover { border-style: solid; }
+
+/* ── 섹션 그룹 (캔버스 편집 크롬) ─────────────────── */
+.group {
+  position: relative;
+  margin-bottom: 10px;
+  border: 1px solid #d3d9e6;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.group.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow);
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.group-tag { font-weight: 700; color: var(--accent); }
+.group-head-label { flex: 1 1 auto; color: var(--text-dim); }
+
+.group-up,
+.group-down,
+.group-del {
+  border: none;
+  background: transparent;
+  color: #c2c8d4;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+.group-up:hover:not(:disabled),
+.group-down:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.group-del:hover { background: #fee2e2; color: var(--danger); }
+.group-up:disabled,
+.group-down:disabled { opacity: .35; cursor: default; }
+
+.group-cols {
+  display: flex;
+  align-items: stretch;
+  padding: 10px;
+}
+
+.group-label {
+  flex: 0 0 var(--section-label-w, 140px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  margin-right: 10px;
+  border: 1px dashed #c7cdd8;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
+  color: #374151;
+  text-align: center;
+  word-break: keep-all;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, color .15s;
+}
+
+.group-label.label-top { align-items: flex-start; }
+.group-label:hover { border-color: var(--accent); background: var(--accent-soft); }
+.group-label.selected {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.group-body { flex: 1 1 auto; min-width: 0; }
+.group-body .row { margin-bottom: 8px; }
+
+.group-add-row {
+  display: block;
+  width: 100%;
+  padding: 7px;
+  border: 1px dashed #c7cdd8;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+
+.group-add-row:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* 캔버스에서도 섹션 그룹을 결과물 표 형태에 가깝게 (WYSIWYG) —
+ * 편집 도구(행 툴바 등)는 남기되, 라벨·행을 표 셀처럼 붙여서 렌더 */
+.group-cols { padding: 0; }
+
+.group-label {
+  border: none;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  margin-right: 0;
+  background: #f8fafc;
+}
+.group-label:hover { border-right-color: var(--accent); background: var(--accent-soft); }
+.group-label.selected { border-style: none; border-right: 2px solid var(--accent); background: var(--accent-soft); }
+
+.group-body .row {
+  margin-bottom: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+}
+.group-body .row:last-child { border-bottom: none; }
+.group-body .row:hover { border-color: var(--border); border-bottom-color: var(--border); }
+.group-body .row-head { border-bottom: none; padding-top: 2px; padding-bottom: 0; }
+
+.group-body .row-cols { padding: 8px 12px; }
+
+/* 표 형태(기본): 행 라벨을 왼쪽 셀로 → [그룹 라벨 | 행 라벨 | 콘텐츠] 3열 */
+.group:not(.is-card) .group-body .row.has-row-label .row-cols {
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 0;
+  align-items: stretch;
+}
+.group:not(.is-card) .group-body .row.has-row-label .row-label-cell {
+  flex: 0 0 var(--row-label-w, 110px);
+  padding: 10px 12px;
+  background: #f8fafc;
+  border-right: 1px solid var(--border);
+}
+.group:not(.is-card) .group-body .row.has-row-label .col-body { padding: 10px 12px; }
+.group:not(.is-card) .group-body .row.has-row-label .row-label-input:hover,
+.group:not(.is-card) .group-body .row.has-row-label .row-label-input:focus { background: #fff; }
+
+/* 좁은 캔버스에서 데이터 그리드가 세로로 접히지 않도록 가로 스크롤 */
+.el-inner .form-datagrid { overflow-x: auto; }
+.el-inner .form-datagrid th { white-space: nowrap; }
 
 /* ── 스텝 탭바 (캔버스 상단, 편집 대상 스텝 전환) ── */
 .step-bar {
@@ -385,6 +606,7 @@ html, body {
 .row-del,
 .row-layout,
 .row-dup,
+.row-label-toggle,
 .row-up,
 .row-down {
   border: none;
@@ -396,12 +618,45 @@ html, body {
   border-radius: 5px;
 }
 
+.row-label-toggle.active { color: var(--accent); }
+
 .row-del:hover { background: #fee2e2; color: var(--danger); }
 
 .row-layout:hover,
 .row-dup:hover,
+.row-label-toggle:hover,
 .row-up:hover:not(:disabled),
 .row-down:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+
+/* 행 라벨 (2단계 레이블) — 콘텐츠 위 제목으로 인라인 편집 */
+.row.has-row-label .row-cols { flex-wrap: wrap; }
+
+.row-label-cell {
+  flex: 0 0 100%;
+  padding: 2px 6px 4px;
+}
+
+.row-label-input {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 700;
+  color: #374151;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.row-label-input:hover { border-color: #d3d9e6; background: #fff; }
+
+.row-label-input:focus {
+  outline: none;
+  border-style: solid;
+  border-color: var(--accent);
+  background: #fff;
+}
 
 /* 맨 위/아래 행에서는 이동 불가 표시 */
 .row-up:disabled,
@@ -1051,7 +1306,8 @@ html, body {
 
 .app.previewing .canvas,
 .app.previewing .step-bar,
-.app.previewing .add-row-btn { display: none; }
+.app.previewing .add-row-btn,
+.app.previewing .canvas-add-actions { display: none; }
 
 .app.previewing .palette,
 .app.previewing .props {
