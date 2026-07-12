@@ -127,6 +127,17 @@ defaults: {
    충돌은 `.form-group.form-group-inline .form-check` 로 해결.
 5. **캐시 무력화**: index.html 의 css/js 링크에 `?v=` 버전 파라미터 (편집 후 브라우저 강제 갱신).
 
+## 추가 기능 (프리픽스, 2026-07-12)
+6. **내보내기 클래스 프리픽스** (`_fe-`): 생성 코드(코드 보기·다운로드·미리보기)의 클래스명이
+   삽입될 사이트의 기존 클래스와 충돌하지 않도록 `_fe-` 를 붙인다.
+   - codegen: `GEN_CLASSES` 화이트리스트 기반 `prefixHtml`/`prefixCss`/`prefixJs`.
+     - HTML: `class="..."` 값 중 **생성 클래스만** 프리픽스 (사용자 `customClass`·`id`·콘텐츠는 유지).
+     - CSS: 클래스 선택자 `.foo` 만 (소수점 값·속성 선택자 제외).
+     - JS: 선택자 `.foo`(화이트리스트 게이트로 `.forEach` 등 메서드 안전) + className/classList 리터럴.
+   - `FE.codegen.genHTML/genCSS/genJS/genStandalone` = 프리픽스 적용(내보내기용).
+     `genCanvasCSS`(신규)·`renderElementHTML` = 원본(에디터 캔버스용 — 편집 CSS 와 매칭).
+   - 캔버스는 원본 클래스로 편집, 결과물만 프리픽스 → WYSIWYG 유지 + 충돌 방지.
+
 ## 알려진 특성
 - 캔버스는 편집 뷰라 결과물과 완전히 동일하진 않음(라벨 인라인 입력·행 툴바 등 편집 크롬).
   단 섹션 그룹/행 라벨/데이터그리드는 결과물에 가깝게 렌더(WYSIWYG 지향). 최종 확인은 미리보기.

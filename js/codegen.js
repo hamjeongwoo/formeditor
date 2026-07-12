@@ -22,6 +22,56 @@
     return escapeHtml(s).replace(/\n/g, '<br>');
   }
 
+  /* ── 내보내기 클래스 프리픽스 ──
+   * 생성 코드의 클래스명이 삽입될 사이트의 기존 클래스와 충돌하지 않도록 '_fe-' 를 붙인다.
+   * 아래 목록의 "생성 클래스"에만 적용 — 사용자 customClass·콘텐츠·id 는 건드리지 않는다.
+   * (에디터 캔버스는 원본 클래스를 쓰므로 프리픽스하지 않는다) */
+  var PFX = '_fe-';
+  var GEN_CLASSES = [
+    'generated-form', 'form-row', 'has-row-label', 'form-row-label', 'form-col',
+    'form-section', 'section-card', 'section-label-top', 'form-section-label', 'form-section-body',
+    'form-field', 'form-group', 'form-group-inline', 'form-actions', 'form-switch-field', 'form-switch',
+    'switch-track', 'switch-label', 'form-check', 'form-help', 'req', 'form-range', 'form-rating',
+    'rating-stars', 'sr-text', 'form-accordion', 'acc-item', 'acc-body', 'acc-filled', 'acc-line', 'acc-card',
+    'form-tabs', 'tab-list', 'tab-btn', 'tab-panel', 'tabs-pill', 'tabs-boxed', 'tabs-segment',
+    'form-image', 'form-spacer', 'form-html', 'form-heading', 'form-text', 'form-divider', 'form-error', 'form-btn',
+    'form-datagrid', 'dg-th-select', 'dg-cell-select', 'dg-row-select', 'dg-check-all', 'dg-empty',
+    'dg-row-template', 'dg-actions', 'dg-add', 'dg-del',
+    'form-steps', 'form-step', 'step-indicator', 'step-num', 'step-title', 'step-progress',
+    'step-progress-track', 'step-progress-fill', 'step-progress-text', 'step-nav', 'step-prev', 'step-next',
+    'active', 'done', 'step-fwd', 'step-back'
+  ];
+  var GEN_SET = {};
+  GEN_CLASSES.forEach(function (c) { GEN_SET[c] = true; });
+  /* JS 안에서 className/classList 인자로 '.' 없이 등장하는 클래스 (선택자 .foo 와 별도 처리) */
+  var JS_BARE_CLASSES = 'active|done|step-fwd|step-back|form-error';
+
+  /* class="..." 속성값의 생성 클래스만 프리픽스 (사용자 customClass 는 목록에 없어 그대로 유지) */
+  function prefixHtml(html) {
+    return String(html).replace(/class="([^"]*)"/g, function (m, classes) {
+      return 'class="' + classes.split(/\s+/).map(function (c) {
+        return (c && GEN_SET[c]) ? PFX + c : c;
+      }).join(' ') + '"';
+    });
+  }
+  /* CSS 클래스 선택자(.foo)만 프리픽스 — 소수점 값(.5s)·속성 선택자는 매칭 안 됨 */
+  function prefixCss(css) {
+    return String(css).replace(/\.(-?[A-Za-z_][\w-]*)/g, function (m, name) {
+      return GEN_SET[name] ? '.' + PFX + name : m;
+    });
+  }
+  /* JS: 선택자 문자열의 .foo(알려진 클래스만) + className/classList 리터럴 프리픽스.
+   * 하이픈 포함 클래스는 JS 속성명이 될 수 없어 안전하고, 비하이픈(active 등)도 속성 접근이 없다. */
+  function prefixJs(js) {
+    js = String(js).replace(/\.(-?[A-Za-z_][\w-]*)/g, function (m, name) {
+      return GEN_SET[name] ? '.' + PFX + name : m;
+    });
+    js = js.replace(new RegExp('(["\'])(' + JS_BARE_CLASSES + ')\\1', 'g'), function (m, q, name) {
+      return q + PFX + name + q;
+    });
+    return js;
+  }
+
   /* name 속성이 비어 있으면 요소 id 기반으로 생성 */
   function fieldName(el) {
     return el.props.name && el.props.name.trim() ? el.props.name.trim() : 'field_' + el.id;
@@ -1826,13 +1876,13 @@
       '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
       '<title>생성된 폼</title>',
       '<style>',
-      genCSS(state),
+      prefixCss(genCSS(state)),
       '</style>',
       '</head>',
       '<body>',
-      genHTML(state),
+      prefixHtml(genHTML(state)),
       '<script>',
-      genJS(state),
+      prefixJs(genJS(state)),
       scriptClose,
       '</body>',
       '</html>'
@@ -1840,13 +1890,16 @@
   }
 
   FE.codegen = {
-    genHTML: genHTML,
-    genCSS: genCSS,
-    genJS: genJS,
+    /* 내보내기용 (코드 보기·다운로드·미리보기) — 클래스에 프리픽스 적용 */
+    genHTML: function (state) { return prefixHtml(genHTML(state)); },
+    genCSS: function (state) { return prefixCss(genCSS(state)); },
+    genJS: function (state) { return prefixJs(genJS(state)); },
     genStandalone: genStandalone,
+    /* 에디터 캔버스용 — 원본 클래스 (편집 CSS·renderElementHTML 과 매칭) */
+    genCanvasCSS: function (state) { return genCSS(state); },
     escapeHtml: escapeHtml,
     hasType: hasType,
-    /* 캔버스가 내보내기와 동일한 마크업을 렌더하도록 공유 (WYSIWYG 보장) */
+    /* 캔버스가 내보내기와 동일한 마크업을 렌더하도록 공유 (WYSIWYG 보장, 프리픽스 없음) */
     renderElementHTML: function (el) { return renderElement(el, ''); }
   };
 })();
