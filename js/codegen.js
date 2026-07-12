@@ -30,7 +30,7 @@
   var GEN_CLASSES = [
     'generated-form', 'form-row', 'has-row-label', 'form-row-label', 'form-col',
     'form-section', 'section-card', 'section-label-top', 'form-section-label', 'form-section-body',
-    'form-field', 'form-group', 'form-group-inline', 'form-actions', 'form-switch-field', 'form-switch',
+    'form-field', 'form-group', 'form-group-inline', 'form-group-body', 'form-actions', 'form-switch-field', 'form-switch',
     'switch-track', 'switch-label', 'form-check', 'form-help', 'req', 'form-range', 'form-rating',
     'rating-stars', 'sr-text', 'form-accordion', 'acc-item', 'acc-body', 'acc-filled', 'acc-line', 'acc-card',
     'form-tabs', 'tab-list', 'tab-btn', 'tab-panel', 'tabs-pill', 'tabs-boxed', 'tabs-segment',
@@ -260,15 +260,18 @@
         lines.push(pad + '<fieldset' + rootAttrs(el, grpCls) + reqMark + describedBy(el) + '>');
         lines.push(pad + '  <legend>' + escapeHtml(p.label) +
                    (p.required ? ' <span class="req">*</span>' : '') + '</legend>');
+        /* 옵션 묶음 래퍼 — 라벨 나란히(side) 배치에서 legend 좌측 열, 본문을 단일 우측 열 그리드 셀로 유지 */
+        lines.push(pad + '  <div class="form-group-body">');
         (p.options || []).forEach(function (opt, i) {
           var oid = fieldId(el) + '-' + i;
-          lines.push(pad + '  <label class="form-check" for="' + oid + '">');
-          lines.push(pad + '    <input type="' + inputType + '" id="' + oid +
+          lines.push(pad + '    <label class="form-check" for="' + oid + '">');
+          lines.push(pad + '      <input type="' + inputType + '" id="' + oid +
                      '" name="' + escapeHtml(fieldName(el)) + '" value="' + escapeHtml(opt) + '"' +
                      (i === 0 ? groupReq : '') + '>');
-          lines.push(pad + '    <span>' + escapeHtml(opt) + '</span>');
-          lines.push(pad + '  </label>');
+          lines.push(pad + '      <span>' + escapeHtml(opt) + '</span>');
+          lines.push(pad + '    </label>');
         });
+        lines.push(pad + '  </div>');
         if (help) lines.push(help);
         lines.push(pad + '</fieldset>');
         break;
@@ -1181,6 +1184,18 @@
       '.section-card .form-section-body { padding: 6px 4px; }',
       '.section-card .form-section-body > .form-row { padding: 8px 12px; border-bottom: none; }',
       '',
+      '/* 연속된 표형 섹션 그룹은 하나의 표처럼 이어붙인다 — 사이 간격 제거 + 경계선 1줄로 병합, 바깥 모서리만 둥글게 */',
+      '.form-section:not(.section-card):has(+ .form-section:not(.section-card)) {',
+      '  margin-bottom: 0;',
+      '  border-bottom-left-radius: 0;',
+      '  border-bottom-right-radius: 0;',
+      '}',
+      '.form-section:not(.section-card) + .form-section:not(.section-card) {',
+      '  margin-top: -1px;', /* 위 섹션의 아래 테두리와 겹쳐 1px 한 줄로 */
+      '  border-top-left-radius: 0;',
+      '  border-top-right-radius: 0;',
+      '}',
+      '',
       '@media (max-width: 640px) {',
       '  .form-section { flex-direction: column; }',
       '  .form-section-label {',
@@ -1279,14 +1294,19 @@
     ]);
 
     /* ── 라벨 나란히(왼쪽) 배치 ──
-     * fieldset 그룹(legend 특수 렌더링)·버튼(라벨 없음)·스위치(라벨 일체형)는 제외 */
+     * 일반 필드(label)는 2열 그리드로, fieldset 그룹(legend: 라디오·체크박스·별점)은
+     * legend 특수 렌더링(그리드 아이템으로 신뢰성 없음) 때문에 float 로 배치한다.
+     * 버튼(라벨 없음)·스위치(라벨 일체형)는 제외 */
     if (style.labelPos === 'side') {
       var sideSel = '.form-field:not(.form-group):not(.form-actions):not(.form-switch-field)';
+      var groupSel = '.form-field.form-group';
       var labelPadTop = sz.pad.split(' ')[0]; /* 입력 상단 패딩과 라벨 시각 정렬 */
-      var labelWidth = (parseInt(style.labelWidth, 10) || 90) + 'px';
+      var lw = parseInt(style.labelWidth, 10) || 90;
+      var labelWidth = lw + 'px';
+      var bodyIndent = (lw + 12) + 'px'; /* 라벨 너비 + column-gap(12px) */
       css = css.concat([
         '',
-        '/* 라벨 나란히(왼쪽) 배치 */',
+        '/* 라벨 나란히(왼쪽) 배치 — 일반 필드: 2열 그리드 */',
         sideSel + ' {',
         '  display: grid;',
         '  grid-template-columns: ' + labelWidth + ' minmax(0, 1fr);',
@@ -1301,9 +1321,22 @@
         '',
         '.form-help { grid-column: 2; }',
         '',
+        '/* fieldset 그룹(라디오·체크박스·별점): legend 를 float 로 좌측 열에 두고 본문은 좌측 여백으로 정렬 */',
+        groupSel + '::after { content: ""; display: table; clear: both; }',
+        groupSel + ' > legend {',
+        '  float: left;',
+        '  width: ' + labelWidth + ';',
+        '  box-sizing: border-box;',
+        '  margin-bottom: 0;',
+        '  padding-top: 4px;', /* .form-check 상단 패딩과 맞춰 첫 옵션 줄과 정렬 */
+        '}',
+        groupSel + ' > *:not(legend) { margin-left: ' + bodyIndent + '; }',
+        '',
         '@media (max-width: 640px) {',
         '  ' + sideSel + ' { display: block; }',
         '  ' + sideSel + ' > label { padding-top: 0; margin-bottom: 6px; }',
+        '  ' + groupSel + ' > legend { float: none; width: auto; padding-top: 0; margin-bottom: 6px; }',
+        '  ' + groupSel + ' > *:not(legend) { margin-left: 0; }',
         '}'
       ]);
     }
