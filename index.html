@@ -34,6 +34,17 @@
         코드 보기
       </button>
       <span class="tb-sep"></span>
+      <button id="btn-json-export" class="tb-btn" title="폼 정의를 JSON 파일로 저장">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M7 1h2v7.2l2.4-2.3 1.4 1.4L8 12.1 3.2 7.3l1.4-1.4L7 8.2V1zM2 13h12v2H2z" fill="currentColor"/></svg>
+        JSON 저장
+      </button>
+      <button id="btn-json-import" class="tb-btn" title="JSON 파일에서 폼 정의 불러오기">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M7 12.1h2V4.9l2.4 2.3 1.4-1.4L8 1 3.2 5.8l1.4 1.4L7 4.9v7.2zM2 13h12v2H2z" fill="currentColor"/></svg>
+        JSON 불러오기
+      </button>
+      <!-- JSON 불러오기용 숨김 파일 선택 — js/editor.js 가 클릭을 위임 -->
+      <input type="file" id="json-file-input" accept=".json,application/json" hidden>
+      <span class="tb-sep"></span>
       <button id="btn-reset" class="tb-btn tb-btn-danger" title="폼 전체 초기화">초기화</button>
     </div>
   </header>
