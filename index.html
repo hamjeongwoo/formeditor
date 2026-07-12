@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>폼 에디터 — 드래그앤드랍 폼 빌더</title>
-<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/editor.css?v=20260712e">
 </head>
 <body>
 <div id="app" class="app">
@@ -51,7 +51,10 @@
     <!-- ── 중앙 캔버스 ─────────────────────────────── -->
     <main class="canvas-wrap" id="canvas-wrap">
       <div class="canvas" id="canvas"><!-- js/editor.js 가 채움 --></div>
-      <button id="btn-add-row" class="add-row-btn">＋ 행 추가</button>
+      <div class="canvas-add-actions">
+        <button id="btn-add-row" class="add-row-btn">＋ 행 추가</button>
+        <button id="btn-add-group" class="add-row-btn add-group-btn">▤ 섹션 그룹 추가</button>
+      </div>
       <div class="preview-pane" id="preview-pane" hidden>
         <!-- 뷰포트 토글 — 미리보기 iframe 폭을 기기 크기로 제한 (js/editor.js 가 채움) -->
         <div class="preview-toolbar" id="preview-toolbar"></div>
@@ -113,8 +116,8 @@
 
 </div>
 
-<script src="js/components.js"></script>
-<script src="js/codegen.js"></script>
-<script src="js/editor.js"></script>
+<script src="js/components.js?v=20260712e"></script>
+<script src="js/codegen.js?v=20260712e"></script>
+<script src="js/editor.js?v=20260712e"></script>
 </body>
 </html>
