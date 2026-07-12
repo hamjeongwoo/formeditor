@@ -329,7 +329,8 @@
       tag.id = 'generated-form-style';
       document.head.appendChild(tag);
     }
-    var css = FE.codegen.genCSS(state);
+    /* 캔버스는 원본 클래스 사용 (프리픽스 없는 genCanvasCSS) — 편집 CSS·요소 마크업과 매칭 */
+    var css = FE.codegen.genCanvasCSS(state);
     if (tag.textContent !== css) tag.textContent = css;
   }
 
