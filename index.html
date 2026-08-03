@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>폼 에디터 — 드래그앤드랍 폼 빌더</title>
-<link rel="stylesheet" href="css/editor.css?v=20260712f">
+<link rel="stylesheet" href="css/editor.css?v=20260804a">
 </head>
 <body>
 <div id="app" class="app">
@@ -32,6 +32,10 @@
       <button id="btn-code" class="tb-btn tb-btn-primary" title="생성된 소스코드 보기">
         <svg viewBox="0 0 16 16" width="15" height="15"><path d="m5.7 12.3-4-4a.5.5 0 0 1 0-.6l4-4 1.1 1L3.3 8l3.5 3.3-1.1 1zm4.6 0-1.1-1L12.7 8 9.2 4.7l1.1-1 4 4a.5.5 0 0 1 0 .6l-4 4z" fill="currentColor"/></svg>
         코드 보기
+      </button>
+      <button id="btn-ai" class="tb-btn tb-btn-ai" title="설명이나 화면 스크린샷으로 폼 만들기">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 1l1.5 4L14 6.5 9.5 8 8 12.5 6.5 8 2 6.5 6.5 5 8 1zm5 7.5.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2L10 11.5l2.2-.8.8-2.2z" fill="currentColor"/></svg>
+        AI 생성
       </button>
       <span class="tb-sep"></span>
       <button id="btn-json-export" class="tb-btn" title="폼 정의를 JSON 파일로 저장">
@@ -125,10 +129,59 @@
     </div>
   </div>
 
+  <!-- ── AI 폼 생성 모달 ────────────────────────────── -->
+  <div class="modal-backdrop" id="ai-modal" hidden>
+    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="ai-modal-title">
+      <div class="modal-head">
+        <h3 id="ai-modal-title">AI 로 폼 만들기</h3>
+        <button class="modal-close" data-close="ai-modal" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="ai-body">
+        <label class="prop-label" for="ai-key">Anthropic API 키</label>
+        <div class="ai-key-row">
+          <input type="password" id="ai-key" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+          <button type="button" id="ai-key-toggle" class="tb-btn">표시</button>
+        </div>
+        <p class="ai-hint">
+          키는 이 브라우저의 localStorage 에만 저장되며 Anthropic 외 어디에도 전송되지 않습니다.
+          공용 PC 에서는 사용을 권장하지 않습니다.
+          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">키 발급받기</a>
+        </p>
+
+        <label class="prop-label" for="ai-prompt">어떤 폼을 만들까요?</label>
+        <textarea id="ai-prompt" rows="4"
+          placeholder="예) 사내 휴가 신청서. 이름·사번·부서·연락처는 표 형태 섹션으로 묶고, 휴가 종류는 선택, 시작일/종료일은 2열로, 사유는 여러 줄 입력"></textarea>
+        <p class="ai-hint">Ctrl+Enter 로 바로 생성됩니다.</p>
+
+        <label class="prop-label">화면 스크린샷 (선택, 최대 4장)</label>
+        <div class="ai-drop" id="ai-drop" tabindex="0" role="button"
+             aria-label="이미지 첨부 — 클릭하거나 파일을 끌어다 놓으세요">
+          이미지를 끌어다 놓거나 클릭해서 선택 · Ctrl+V 로 붙여넣기
+        </div>
+        <input type="file" id="ai-file-input" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+        <div class="ai-thumbs" id="ai-thumbs" hidden></div>
+
+        <label class="ai-check">
+          <input type="checkbox" id="ai-use-current">
+          현재 캔버스의 폼을 참고해서 수정하기
+        </label>
+
+        <p class="ai-status" id="ai-status" role="status" aria-live="polite" hidden></p>
+      </div>
+
+      <div class="ai-foot">
+        <span class="ai-hint">생성 결과는 현재 캔버스를 대체합니다 — Ctrl+Z 로 되돌릴 수 있습니다.</span>
+        <button type="button" id="ai-generate" class="tb-btn tb-btn-primary">폼 생성</button>
+      </div>
+    </div>
+  </div>
+
 </div>
 
-<script src="js/components.js?v=20260712f"></script>
-<script src="js/codegen.js?v=20260712f"></script>
-<script src="js/editor.js?v=20260712f"></script>
+<script src="js/components.js?v=20260804a"></script>
+<script src="js/codegen.js?v=20260804a"></script>
+<script src="js/editor.js?v=20260804a"></script>
+<script src="js/ai.js?v=20260804a"></script>
 </body>
 </html>
