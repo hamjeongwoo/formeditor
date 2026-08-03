@@ -2390,43 +2390,100 @@
   }
 
   /* ── JSON 저장 / 불러오기 ──────────────────────── */
-  /* 가져온 JSON 을 검증하며 새 상태로 정규화 — 형식이 어긋나면 null 반환.
+  /* 외부에서 들어온 폼 정의(JSON 파일 · AI 생성 결과)를 검증하며 새 상태로 정규화.
+   * 형식이 어긋나면 null 반환.
    * id 는 전부 새로 발급해 uid 카운터 충돌·파일 내 중복 id 를 원천 차단하고,
    * 요소 props 는 makeElement 와 동일한 기본값 위에 병합해
-   * 이후 버전에서 스키마가 늘어나도 방어한다 (restoreFromStorage 와 같은 원칙). */
-  function normalizeImportedState(data) {
-    if (!data || typeof data !== 'object' || !Array.isArray(data.rows)) return null;
-    var rows = [];
-    for (var ri = 0; ri < data.rows.length; ri++) {
-      var row = data.rows[ri];
+   * 이후 버전에서 스키마가 늘어나도 방어한다 (restoreFromStorage 와 같은 원칙).
+   * 최상위 rows 만 있는 구버전 파일은 1스텝 구조로 승격한다. */
+  function isPlainObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function normalizeDefinition(data) {
+    if (!isPlainObject(data)) return null;
+
+    function normElement(el) {
+      if (!el || typeof el.type !== 'string' || !registry[el.type]) return null;
+      var fresh = makeElement(el.type);
+      if (isPlainObject(el.props)) fresh.props = Object.assign(fresh.props, clone(el.props));
+      return fresh;
+    }
+
+    function normRow(row) {
       if (!row || !Array.isArray(row.cols) || !row.cols.length) return null;
       var cols = [];
       for (var ci = 0; ci < row.cols.length; ci++) {
         var col = row.cols[ci];
         if (!col || !Array.isArray(col.elements)) return null;
-        /* 열 너비는 '1' 또는 'a/b' 분수만 허용 — 그 외는 1열 폭으로 보정 */
-        var width = /^\d+(\/\d+)?$/.test(String(col.width)) ? String(col.width) : '1';
         var elements = [];
         for (var ei = 0; ei < col.elements.length; ei++) {
-          var el = col.elements[ei];
-          if (!el || typeof el.type !== 'string' || !registry[el.type]) return null;
-          var fresh = makeElement(el.type);
-          if (el.props && typeof el.props === 'object' && !Array.isArray(el.props)) {
-            fresh.props = Object.assign(fresh.props, clone(el.props));
-          }
-          elements.push(fresh);
+          var el = normElement(col.elements[ei]);
+          if (!el) return null;
+          elements.push(el);
         }
+        /* 열 너비는 '1' 또는 'a/b' 분수만 허용 — 그 외는 1열 폭으로 보정 */
+        var width = /^\d+(\/\d+)?$/.test(String(col.width)) ? String(col.width) : '1';
         cols.push({ id: uid(), width: width, elements: elements });
       }
-      rows.push({ id: uid(), cols: cols });
+      return { id: uid(), cols: cols };
     }
+
+    /* 섹션 그룹: 내부는 일반 행만 (v1 은 그룹 중첩 없음 — makeGroup 과 동일) */
+    function normGroup(g) {
+      var src = Array.isArray(g.rows) ? g.rows : [];
+      var rows = [];
+      for (var i = 0; i < src.length; i++) {
+        var r = normRow(src[i]);
+        if (!r) return null;
+        rows.push(r);
+      }
+      if (!rows.length) rows.push(makeRow(['1']));
+      return {
+        id: uid(),
+        kind: 'group',
+        label: typeof g.label === 'string' ? g.label : '기본정보',
+        labelWidth: /^\d+$/.test(String(g.labelWidth)) ? String(g.labelWidth) : '140',
+        labelAlign: g.labelAlign === 'top' ? 'top' : 'center',
+        variant: g.variant === 'card' ? 'card' : 'table',
+        rows: rows
+      };
+    }
+
+    function normRows(list) {
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var node = list[i];
+        if (!isPlainObject(node)) return null;
+        var normalized = node.kind === 'group' ? normGroup(node) : normRow(node);
+        if (!normalized) return null;
+        out.push(normalized);
+      }
+      return out;
+    }
+
+    var rawSteps = Array.isArray(data.steps) ? data.steps
+                 : Array.isArray(data.rows) ? [{ title: '1단계', rows: data.rows }]
+                 : null;
+    if (!rawSteps || !rawSteps.length) return null;
+
+    var steps = [];
+    for (var si = 0; si < rawSteps.length; si++) {
+      var st = rawSteps[si];
+      if (!isPlainObject(st) || !Array.isArray(st.rows)) return null;
+      var rows = normRows(st.rows);
+      if (!rows) return null;
+      var title = (typeof st.title === 'string' && st.title.trim()) ? st.title : (si + 1) + '단계';
+      steps.push({ id: uid(), title: title, rows: rows });
+    }
+
     return {
-      rows: rows,
+      steps: steps,
+      activeStep: 0,
       selectedId: null,
-      style: Object.assign(defaultStyle(),
-        (data.style && typeof data.style === 'object' && !Array.isArray(data.style)) ? data.style : {}),
-      formSettings: Object.assign(defaultFormSettings(),
-        (data.formSettings && typeof data.formSettings === 'object' && !Array.isArray(data.formSettings)) ? data.formSettings : {})
+      selectedGroupId: null,
+      style: Object.assign(defaultStyle(), isPlainObject(data.style) ? data.style : {}),
+      formSettings: Object.assign(defaultFormSettings(), isPlainObject(data.formSettings) ? data.formSettings : {})
     };
   }
 
@@ -2434,7 +2491,7 @@
     /* 저장: 현재 폼 정의(selectedId 제외)를 .json 파일로 다운로드 */
     document.getElementById('btn-json-export').addEventListener('click', function () {
       var data = {
-        rows: state.rows,
+        steps: state.steps,
         style: state.style,
         formSettings: state.formSettings
       };
@@ -2470,7 +2527,7 @@
           toast('불러오기 실패 — 올바른 JSON 파일이 아닙니다');
           return;
         }
-        var next = normalizeImportedState(parsed);
+        var next = normalizeDefinition(parsed);
         if (!next) {
           toast('불러오기 실패 — 폼 정의 형식이 아닙니다');
           return;
@@ -2625,6 +2682,29 @@
       }
     });
   }
+
+  /* ── 외부 모듈용 API ───────────────────────────────
+   * 에디터 내부는 IIFE 로 닫혀 있으므로, 다른 스크립트(js/ai.js)가
+   * 필요로 하는 진입점만 좁게 노출한다. */
+  FE.api = {
+    /* 폼 정의를 캔버스에 통째로 적용 — 실행취소(Ctrl+Z) 가능. 형식이 어긋나면 false */
+    applyDefinition: function (data) {
+      var next = normalizeDefinition(data);
+      if (!next) return false;
+      pushHistory();
+      state = next;
+      render();
+      renderProps();
+      return true;
+    },
+    /* 현재 폼 정의 스냅샷 — id·선택 상태를 뺀 순수 정의 (AI 수정 요청의 입력으로 사용) */
+    getDefinition: function () {
+      return clone({ steps: state.steps, style: state.style, formSettings: state.formSettings });
+    },
+    toast: toast,
+    openModal: openModal,
+    closeModal: closeModal
+  };
 
   /* ── 초기화 ───────────────────────────────────── */
   function init() {
